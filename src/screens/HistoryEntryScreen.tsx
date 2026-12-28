@@ -46,6 +46,10 @@ const tripSchema = baseSchema.extend({
   endOdometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
   tripMileage: z.string().trim().optional().refine((value) => !value || (Number.isFinite(Number(value)) && Number(value) > 0), 'Enter a valid positive mileage.'),
   isSharedTrip: z.boolean(),
+}).superRefine((data, context) => {
+  if (Number(data.startOdometer) >= Number(data.endOdometer)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'End odometer must be greater than start.', path: ['endOdometer'] });
+  }
 });
 const fuelSchema = baseSchema.extend({
   category: z.literal('fuel'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), fuelAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'), fuelLiters: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Liters must be positive.'),

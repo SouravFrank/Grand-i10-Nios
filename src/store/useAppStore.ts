@@ -518,6 +518,12 @@ export const useAppStore = create<AppState>()(
           throw new Error("No active trip found.");
         }
 
+        if (odometer <= activeTrip.startOdometer) {
+          throw new Error(
+            "Trip end odometer must be greater than the trip start reading.",
+          );
+        }
+
         const shouldShare = Boolean(sharedTrip);
         const entry = await get().addEntryOfflineFirst({
           type: "odometer",

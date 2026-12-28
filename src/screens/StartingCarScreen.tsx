@@ -106,6 +106,11 @@ export function StartingCarScreen({ navigation, route }: Props) {
     if (isEndingTrip && !activeTrip) return AppAlert.alert('No active trip', 'Start a trip before trying to end it.'), navigation.goBack();
 
     const parsedOdometer = Number(odometer);
+
+    if (isEndingTrip && activeTrip && parsedOdometer <= activeTrip.startOdometer) {
+      return AppAlert.alert('Invalid odometer', 'Trip end odometer must be greater than the trip start reading.');
+    }
+
     const trimmedMileage = tripMileage?.trim() ?? '';
     const parsedMileage = trimmedMileage ? Number(trimmedMileage) : undefined;
 
