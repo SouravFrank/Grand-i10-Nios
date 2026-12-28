@@ -83,6 +83,7 @@ export async function pushEntryToRealtimeDb(entry: EntryRecord): Promise<void> {
     tripId: entry.tripId,
     tripStage: entry.tripStage,
     tripDistanceKm: entry.tripDistanceKm,
+    tripMileage: entry.tripMileage,
     fuelAmount: entry.fuelAmount,
     fuelLiters: entry.fuelLiters,
     fullTank: entry.fullTank,

@@ -41,17 +41,17 @@ const baseSchema = z.object({
   ownerId: z.string().trim().min(1, 'Select owner.').refine((value) => ALLOWED_USERS.some((user) => user.id === value), 'Select a valid user.'),
 });
 const tripSchema = baseSchema.extend({
-  category: z.literal('trip'), startOdometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), endOdometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), isSharedTrip: z.boolean(),
-}).superRefine((data, context) => {
-  if (Number(data.startOdometer) >= Number(data.endOdometer)) context.addIssue({ code: z.ZodIssueCode.custom, message: 'End odometer must be greater than start.', path: ['endOdometer'] });
-  if (Number(data.endOdometer) - Number(data.startOdometer) > 1000) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Distance seems too high (over 1000 km).', path: ['endOdometer'] });
+  category: z.literal('trip'),
+  startOdometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
+  endOdometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
+  tripMileage: z.string().trim().optional().refine((value) => !value || (Number.isFinite(Number(value)) && Number(value) > 0), 'Enter a valid positive mileage.'),
+  isSharedTrip: z.boolean(),
 });
 const fuelSchema = baseSchema.extend({
-  category: z.literal('fuel'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), fuelAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'), fuelLiters: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Liters must be positive.'), fullTank: z.boolean(),
+  category: z.literal('fuel'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), fuelAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'), fuelLiters: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Liters must be positive.'),
 }).superRefine((data, context) => {
   const liters = Number(data.fuelLiters);
   if (Number.isFinite(liters) && liters > GRAND_I10_NIOS_TANK_CAPACITY_LITERS) context.addIssue({ code: z.ZodIssueCode.custom, message: `Cannot exceed ${GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L.`, path: ['fuelLiters'] });
-  if (data.fullTank && Number.isFinite(liters) && liters !== GRAND_I10_NIOS_TANK_CAPACITY_LITERS) context.addIssue({ code: z.ZodIssueCode.custom, message: `Full tank is ${GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L.`, path: ['fuelLiters'] });
 });
 const parkingSchema = baseSchema.extend({
   category: z.literal('parking'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), parkingAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'), parkingLocation: z.string().trim().min(1, 'Required.'), isSharedTrip: z.boolean(),
@@ -70,7 +70,8 @@ const annualPassSchema = baseSchema.extend({
     if (!data.passMaxTrips || !/^\d{1,4}$/.test(data.passMaxTrips) || Number(data.passMaxTrips) < 1) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter the crossing limit (e.g. 200).', path: ['passMaxTrips'] });
   } else {
     if (!data.passCrossings || !/^\d{1,3}$/.test(data.passCrossings) || Number(data.passCrossings) < 1) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter crossings used.', path: ['passCrossings'] });
-    if (data.passTollValue && !(Number(data.passTollValue) >= 0)) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Must be a positive amount.', path: ['passTollValue'] });
+    const tollValue = Number(data.passTollValue);
+    if (!data.passTollValue || Number.isNaN(tollValue) || tollValue <= 0) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Toll value is required and must be positive.', path: ['passTollValue'] });
   }
 });
 const historyFormSchema = z.discriminatedUnion('category', [tripSchema, fuelSchema, parkingSchema, fasttagSchema, annualPassSchema]);
@@ -87,6 +88,7 @@ function getHistoryFormDefaults(category: EntryCategory, entryDate: Date, ownerI
         category: 'trip',
         startOdometer: odometer,
         endOdometer: odometer,
+        tripMileage: '',
         isSharedTrip: false,
       };
     case 'fuel':
@@ -96,7 +98,6 @@ function getHistoryFormDefaults(category: EntryCategory, entryDate: Date, ownerI
         odometer,
         fuelAmount: '',
         fuelLiters: '',
-        fullTank: false,
       };
     case 'parking':
       return {
@@ -163,15 +164,10 @@ export function HistoryEntryScreen({ navigation }: Props) {
 
   const category = watch('category');
   const selectedOwnerId = watch('ownerId');
-  const fullTankSelected = watch('fullTank');
 
   useEffect(() => {
     if (currentUser && !selectedOwnerId) setValue('ownerId', currentUser.id, { shouldDirty: false, shouldValidate: true });
   }, [currentUser, selectedOwnerId, setValue]);
-
-  useEffect(() => {
-    if (category === 'fuel' && fullTankSelected) setValue('fuelLiters', String(GRAND_I10_NIOS_TANK_CAPACITY_LITERS), { shouldDirty: true, shouldValidate: true });
-  }, [fullTankSelected, category, setValue]);
 
   const handleCategoryChange = (newCategory: EntryCategory) => {
     reset(getHistoryFormDefaults(newCategory, entryDate, selectedOwnerId || currentUser?.id || '', lastOdometer));
@@ -194,11 +190,16 @@ export function HistoryEntryScreen({ navigation }: Props) {
     const entryTime = values.entryDate.getTime();
     try {
       if (values.category === 'trip') {
-        const startOdo = Number(values.startOdometer); const endOdo = Number(values.endOdometer); const distance = endOdo - startOdo; const tripId = `history-${Date.now()}`; const tripEndTime = entryTime + (60 * 60 * 1000);
+        const startOdo = Number(values.startOdometer);
+        const endOdo = Number(values.endOdometer);
+        const distance = endOdo - startOdo;
+        const parsedMileage = values.tripMileage?.trim() ? Number(values.tripMileage.trim()) : undefined;
+        const tripId = `history-${Date.now()}`;
+        const tripEndTime = entryTime + (60 * 60 * 1000);
         await addEntryOfflineFirst({ type: 'odometer', userId: selectedOwner.id, userName: selectedOwner.name, odometer: startOdo, tripId, tripStage: 'start', cost: 0, createdAt: entryTime, sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined });
-        await addEntryOfflineFirst({ type: 'odometer', userId: selectedOwner.id, userName: selectedOwner.name, odometer: endOdo, tripId, tripStage: 'end', tripDistanceKm: distance, cost: 0, createdAt: tripEndTime, sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined });
+        await addEntryOfflineFirst({ type: 'odometer', userId: selectedOwner.id, userName: selectedOwner.name, odometer: endOdo, tripId, tripStage: 'end', tripDistanceKm: distance, tripMileage: parsedMileage, cost: 0, createdAt: tripEndTime, sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined });
       } else if (values.category === 'fuel') {
-        await addEntryOfflineFirst({ type: 'fuel', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer), fuelAmount: Number(values.fuelAmount), fuelLiters: Number(values.fuelLiters), cost: Number(values.fuelAmount), fullTank: values.fullTank, createdAt: entryTime });
+        await addEntryOfflineFirst({ type: 'fuel', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer), fuelAmount: Number(values.fuelAmount), fuelLiters: Number(values.fuelLiters), cost: Number(values.fuelAmount), fullTank: false, createdAt: entryTime });
       } else if (values.category === 'parking') {
         await addEntryOfflineFirst({ type: 'expense', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer), expenseCategory: 'parking' as ExpenseCategory, expenseTitle: values.parkingLocation, cost: Number(values.parkingAmount), createdAt: entryTime, sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined });
       } else if (values.category === 'fasttag') {
@@ -235,7 +236,7 @@ export function HistoryEntryScreen({ navigation }: Props) {
             cost: 0,
             annualPassId: activePass?.id,
             annualPassCrossings: Number(values.passCrossings) || 1,
-            annualPassTollValue: values.passTollValue?.trim() ? Number(values.passTollValue) : undefined,
+            annualPassTollValue: Number(values.passTollValue),
             createdAt: entryTime,
             sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined,
           });
@@ -370,7 +371,7 @@ export function HistoryEntryScreen({ navigation }: Props) {
             </View>
 
             {category === 'trip' && <TripFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} isDark={isDark} colors={colors} />}
-            {category === 'fuel' && <FuelFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} fullTankSelected={fullTankSelected} isDark={isDark} colors={colors} />}
+            {category === 'fuel' && <FuelFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} isDark={isDark} colors={colors} />}
             {category === 'parking' && <ParkingFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} isDark={isDark} colors={colors} />}
             {category === 'fasttag' && <FastagFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} isDark={isDark} colors={colors} />}
             {category === 'annual_pass' && <AnnualPassFormSection control={control as never} errors={errors} isDark={isDark} colors={colors} />}

@@ -18,7 +18,7 @@ import { DEFAULT_MONTHLY_MILEAGE } from '@/screens/reporting/reportCalculations'
 import { useAppStore } from '@/store/useAppStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { EntryRecord } from '@/types/models';
-import { dayjs, INDIA_DATE_FORMAT, INDIA_MONTH_FORMAT } from '@/utils/day';
+import { dayjs, INDIA_DATE_FORMAT, INDIA_MONTH_FORMAT, toLocalDayjs } from '@/utils/day';
 import { getEntryOwnerId } from '@/utils/entryOwnership';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'History'>;
@@ -249,8 +249,13 @@ function buildHistoryRows(entries: EntryRecord[], mileageByMonth: Record<string,
         // Fuel consumed by the trip = distance ÷ mileage (liters); its cost =
         // liters × weighted average fuel rate. Total = that fuel cost + the
         // other spend assigned to the trip.
-        const monthKey = dayjs(entry.createdAt).format('YYYY-MM');
-        const mileage = resolveMonthMileage(monthKey, mileageByMonth);
+        const monthKey = toLocalDayjs(entry.createdAt).format('YYYY-MM');
+        const mileage =
+          typeof entry.tripMileage === 'number' &&
+          Number.isFinite(entry.tripMileage) &&
+          entry.tripMileage > 0
+            ? entry.tripMileage
+            : resolveMonthMileage(monthKey, mileageByMonth);
         const avgFuelRate = getWeightedAvgFuelRateUpTo(entry.createdAt);
         const fuelLiters = distanceKm > 0 && mileage > 0 ? distanceKm / mileage : 0;
         const fuelCost = fuelLiters * avgFuelRate;
@@ -349,7 +354,7 @@ function buildGroupedTimeline(rows: HistoryRow[], entries: EntryRecord[]): Timel
       .filter((row): row is HistoryRow => Boolean(row));
     membersByTripId.set(
       tripId,
-      memberRows.sort((a, b) => a.entry.createdAt - b.entry.createdAt),
+      memberRows.sort((a, b) => b.entry.createdAt - a.entry.createdAt),
     );
     for (const row of memberRows) {
       memberRowIds.add(row.entry.id);
@@ -473,7 +478,7 @@ export function HistoryScreen({ navigation }: Props) {
 
   const monthOptions = useMemo(() => {
     const monthSet = new Set<string>();
-    entries.forEach((entry) => monthSet.add(dayjs(entry.createdAt).format('YYYY-MM')));
+    entries.forEach((entry) => monthSet.add(toLocalDayjs(entry.createdAt).format('YYYY-MM')));
     return ['all', ...Array.from(monthSet).sort((a, b) => (a < b ? 1 : -1))];
   }, [entries]);
 
@@ -569,7 +574,7 @@ export function HistoryScreen({ navigation }: Props) {
         }
       }
 
-      if (selectedMonth !== 'all' && dayjs(entry.createdAt).format('YYYY-MM') !== selectedMonth) {
+      if (selectedMonth !== 'all' && toLocalDayjs(entry.createdAt).format('YYYY-MM') !== selectedMonth) {
         return false;
       }
 
@@ -628,7 +633,7 @@ export function HistoryScreen({ navigation }: Props) {
   const sectionedRows = useMemo(() => {
     const groups = new Map<string, TimelineItem[]>();
     for (const item of timelineItems) {
-      const monthLabel = dayjs(item.positionTs).format(INDIA_MONTH_FORMAT);
+      const monthLabel = toLocalDayjs(item.positionTs).format(INDIA_MONTH_FORMAT);
       if (!groups.has(monthLabel)) {
         groups.set(monthLabel, []);
       }

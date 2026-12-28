@@ -404,9 +404,8 @@ export function ReportScreen({ navigation }: Props) {
                   fuel={report.fuel}
                   ayanSummary={ayanSummary!}
                   souravSummary={souravSummary!}
-                  costPerKm={currentMonthSummary?.costPerKm || 0}
-                  totalKm={currentMonthSummary?.totalKm || 0}
-                  totalFuelUsed={currentMonthSummary?.totalFuelUsed || 0}
+                  spentAmount={currentMonthSummary ? currentMonthSummary.tripFuelCost : report.fuel.totalFuelCost}
+                  totalFuelUsed={currentMonthSummary ? currentMonthSummary.totalFuelUsed : report.fuel.usedLiters}
                   surfaceColor={surfaceColor}
                   secondarySurfaceColor={secondarySurfaceColor}
                 />

@@ -1,6 +1,6 @@
 import { ALLOWED_USERS } from "@/constants/users";
 import type { EntryRecord } from "@/types/models";
-import { dayjs, INDIA_MONTH_FORMAT } from "@/utils/day";
+import { dayjs, INDIA_MONTH_FORMAT, toLocalDayjs } from "@/utils/day";
 
 export const DEFAULT_MONTHLY_MILEAGE = 13.5;
 const SETTLEMENT_EPSILON = 0.5;
@@ -167,6 +167,8 @@ export type ExpenseReport = {
     costPerLiter: number;
     totalFuelCost: number;
     inventoryAdjustmentAmount: number;
+    effectiveMileage: number;
+    estimatedRangeKm: number;
   };
   fastag: {
     openingBalance: number;
@@ -296,7 +298,7 @@ function buildExpenseItem(
 }
 
 function getMonthKey(timestamp: number): string {
-  return dayjs(timestamp).format("YYYY-MM");
+  return toLocalDayjs(timestamp).format("YYYY-MM");
 }
 
 function getShortMonthLabel(monthKey: string): string {
@@ -334,6 +336,18 @@ function resolveMonthMileage(
 ): number {
   const saved = mileageByMonth[monthKey];
   return Number.isFinite(saved) ? saved : DEFAULT_MONTHLY_MILEAGE;
+}
+
+function resolveTripMileage(
+  trip: TripSummary,
+  monthKey: string,
+  mileageByMonth: Record<string, number>,
+): number {
+  const override = trip.end.tripMileage;
+  if (typeof override === "number" && Number.isFinite(override) && override > 0) {
+    return override;
+  }
+  return resolveMonthMileage(monthKey, mileageByMonth);
 }
 
 function isFastagRecharge(entry: EntryRecord): boolean {
@@ -481,8 +495,8 @@ function findTripByOdometer(
 }
 
 function formatRangeLabel(startTs: number, endTs: number): string {
-  const startLabel = dayjs(startTs).format("DD MMM YYYY");
-  const endLabel = dayjs(endTs).format("DD MMM YYYY");
+  const startLabel = toLocalDayjs(startTs).format("DD MMM YYYY");
+  const endLabel = toLocalDayjs(endTs).format("DD MMM YYYY");
   return `${startLabel} - ${endLabel}`;
 }
 
@@ -595,7 +609,7 @@ function calculateFuelUsedLiters(
 
   for (const trip of trips) {
     const monthKey = getMonthKey(trip.end.createdAt);
-    const mileage = resolveMonthMileage(monthKey, mileageByMonth);
+    const mileage = resolveTripMileage(trip, monthKey, mileageByMonth);
     if (!Number.isFinite(mileage) || mileage <= 0) continue;
     usedLiters += trip.distanceKm / mileage;
   }
@@ -943,7 +957,7 @@ export function buildExpenseReport(params: {
 
   for (const trip of tripsInRange) {
     const monthKey = getMonthKey(trip.end.createdAt);
-    const mileage = resolveMonthMileage(monthKey, mileageByMonth);
+    const mileage = resolveTripMileage(trip, monthKey, mileageByMonth);
     const hasValidMileage = Number.isFinite(mileage) && mileage > 0;
 
     if (!hasValidMileage) {
@@ -1292,33 +1306,36 @@ export function buildExpenseReport(params: {
       filledUntilMonthEnd - usedUntilMonthEnd,
     );
 
+    const sharedTrips = monthTrips.filter((trip) => trip.isShared);
+    const souravTrips = monthTrips.filter(
+      (trip) => !trip.isShared && trip.end.userId === "sourav",
+    );
+    const ayanTrips = monthTrips.filter(
+      (trip) => !trip.isShared && trip.end.userId === "ayan",
+    );
+
     const totalKm = monthTrips.reduce(
       (total, trip) => total + trip.distanceKm,
       0,
     );
-    const sharedKm = monthTrips
-      .filter((trip) => trip.isShared)
-      .reduce((total, trip) => total + trip.distanceKm, 0);
-    const souravKm = monthTrips
-      .filter((trip) => !trip.isShared && trip.end.userId === "sourav")
-      .reduce((total, trip) => total + trip.distanceKm, 0);
-    const ayanKm = monthTrips
-      .filter((trip) => !trip.isShared && trip.end.userId === "ayan")
-      .reduce((total, trip) => total + trip.distanceKm, 0);
+    const sharedKm = sharedTrips.reduce(
+      (total, trip) => total + trip.distanceKm,
+      0,
+    );
+    const souravKm = souravTrips.reduce(
+      (total, trip) => total + trip.distanceKm,
+      0,
+    );
+    const ayanKm = ayanTrips.reduce(
+      (total, trip) => total + trip.distanceKm,
+      0,
+    );
 
     const monthMileage = resolveMonthMileage(monthKey, mileageByMonth);
-    const costPerKm =
-      Number.isFinite(wavgPrice) && wavgPrice > 0 && monthMileage > 0
-        ? wavgPrice / monthMileage
-        : 0;
-    const totalFuelUsed =
-      monthMileage > 0 && costPerKm > 0 ? totalKm / monthMileage : 0;
-    const sharedFuelUsed =
-      monthMileage > 0 && costPerKm > 0 ? sharedKm / monthMileage : 0;
-    const souravFuelUsed =
-      monthMileage > 0 && costPerKm > 0 ? souravKm / monthMileage : 0;
-    const ayanFuelUsed =
-      monthMileage > 0 && costPerKm > 0 ? ayanKm / monthMileage : 0;
+    const totalFuelUsed = fuelUsedLiters;
+    const sharedFuelUsed = calculateFuelUsedLiters(sharedTrips, mileageByMonth);
+    const souravFuelUsed = calculateFuelUsedLiters(souravTrips, mileageByMonth);
+    const ayanFuelUsed = calculateFuelUsedLiters(ayanTrips, mileageByMonth);
 
     const fastagUsedAmount = monthEntries
       .filter(isFastagToll)
@@ -1340,10 +1357,16 @@ export function buildExpenseReport(params: {
       )
       .reduce((total, entry) => total + (entry.cost ?? 0), 0);
 
-    const tripFuelCost =
-      monthMileage > 0 && totalKm > 0
-        ? (totalKm / monthMileage) * wavgPrice
-        : 0;
+    const tripFuelCost = monthTripRows.reduce(
+      (total, row) => total + row.totalCost,
+      0,
+    );
+    const costPerKm =
+      totalKm > 0
+        ? tripFuelCost / totalKm
+        : Number.isFinite(wavgPrice) && wavgPrice > 0 && monthMileage > 0
+          ? wavgPrice / monthMileage
+          : 0;
 
     return {
       monthKey,
@@ -1393,8 +1416,25 @@ export function buildExpenseReport(params: {
     .reduce((total, trip) => total + trip.distanceKm, 0);
 
   const totalTripCost = monthlySummaries.reduce(
-    (total, month) => total + month.totalKm * month.costPerKm,
+    (total, month) => total + month.tripFuelCost,
     0,
+  );
+
+  // Range calculation uses unrounded liters & mileage to avoid rounding drift,
+  // and falls back to the active month's configured mileage instead of a
+  // hardcoded constant.
+  const latestMonthKeyInRange =
+    range.monthKey ?? monthKeysInRange[monthKeysInRange.length - 1];
+  const fallbackRangeMileage = latestMonthKeyInRange
+    ? resolveMonthMileage(latestMonthKeyInRange, mileageByMonth)
+    : DEFAULT_MONTHLY_MILEAGE;
+  const rawEffectiveMileage =
+    totalFuelUsedLiters > 0 && totalDistanceKm > 0
+      ? totalDistanceKm / totalFuelUsedLiters
+      : fallbackRangeMileage;
+  const estimatedRangeKm = Math.max(
+    0,
+    Math.round(closingFuelLiters * rawEffectiveMileage),
   );
 
   const totalExpense = roundCurrency(
@@ -1531,6 +1571,8 @@ export function buildExpenseReport(params: {
       inventoryAdjustmentAmount: roundCurrency(
         rangeFuelPaidAmount - totalTripFuelCost,
       ),
+      effectiveMileage: roundMeasure(rawEffectiveMileage),
+      estimatedRangeKm,
     },
     fastag: {
       openingBalance: roundCurrency(openingFastagBalance),

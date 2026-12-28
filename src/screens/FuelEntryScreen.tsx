@@ -5,7 +5,7 @@ import DateTimePicker, { type DateTimePickerEvent } from '@react-native-communit
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Animated, Easing, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { z } from 'zod';
 
@@ -20,7 +20,7 @@ import { runSyncCycle } from '@/services/sync/syncEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { getEntryOwnerId } from '@/utils/entryOwnership';
-import { dayjs, INDIA_DATE_FORMAT } from '@/utils/day';
+import { dayjs, INDIA_DATE_FORMAT, mergeDateWithExistingTime, toLocalDayjs } from '@/utils/day';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'FuelEntryModal'>;
 
@@ -31,15 +31,11 @@ const fuelSchema = z.object({
   odometer: z.string().trim().min(1, 'Odometer is required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
   fuelAmount: z.string().trim().min(1, 'Fuel amount is required.').refine((value) => Number(value) > 0, 'Fuel amount must be positive.'),
   fuelLiters: z.string().trim().min(1, 'Fuel liters is required.').refine((value) => Number(value) > 0, 'Fuel liters must be positive.'),
-  fullTank: z.boolean(),
   paidByUserId: z.string().trim().min(1, 'Select who paid.').refine((value) => ALLOWED_USERS.some((user) => user.id === value), 'Select a valid user.'),
 }).superRefine((data, context) => {
   const liters = Number(data.fuelLiters);
   if (Number.isFinite(liters) && liters > GRAND_I10_NIOS_TANK_CAPACITY_LITERS) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: `Fuel liters cannot exceed ${GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L.`, path: ['fuelLiters'] });
-  }
-  if (data.fullTank && Number.isFinite(liters) && liters !== GRAND_I10_NIOS_TANK_CAPACITY_LITERS) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: `Full tank is fixed at ${GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L.`, path: ['fuelLiters'] });
   }
 });
 type FuelForm = z.infer<typeof fuelSchema>;
@@ -61,7 +57,9 @@ export function FuelEntryScreen({ navigation, route }: Props) {
   const editingEntry = route.params?.entryId ? entries.find((entry) => entry.id === route.params?.entryId && entry.type === 'fuel') : undefined;
   const isEditing = Boolean(editingEntry);
   
-  const [entryDate, setEntryDate] = useState(() => new Date(editingEntry?.createdAt ?? Date.now()));
+  const [entryDate, setEntryDate] = useState(() =>
+    editingEntry ? toLocalDayjs(editingEntry.createdAt).toDate() : new Date(),
+  );
   const [isDatePickerVisible, setIsDatePickerVisible] = useState(false);
 
   // --- Liquid & Entrance Animations ---
@@ -117,24 +115,18 @@ export function FuelEntryScreen({ navigation, route }: Props) {
       odometer: String(editingEntry?.odometer ?? lastOdometer),
       fuelAmount: editingEntry?.fuelAmount ? String(editingEntry.fuelAmount) : '',
       fuelLiters: editingEntry?.fuelLiters ? String(editingEntry.fuelLiters) : '',
-      fullTank: editingEntry?.fullTank ?? false,
       paidByUserId: editingEntry?.userId ?? currentUser?.id ?? '',
     },
   });
   
-  const fullTankSelected = watch('fullTank');
   const selectedPaidByUserId = watch('paidByUserId');
-
-  useEffect(() => {
-    if (fullTankSelected) setValue('fuelLiters', String(GRAND_I10_NIOS_TANK_CAPACITY_LITERS), { shouldDirty: true, shouldValidate: true });
-  }, [fullTankSelected, setValue]);
 
   useEffect(() => {
     if (!isEditing && currentUser && !selectedPaidByUserId) setValue('paidByUserId', currentUser.id, { shouldDirty: false, shouldValidate: true });
   }, [currentUser, isEditing, selectedPaidByUserId, setValue]);
 
   useEffect(() => {
-    if (editingEntry) setEntryDate(new Date(editingEntry.createdAt));
+    if (editingEntry) setEntryDate(toLocalDayjs(editingEntry.createdAt).toDate());
   }, [editingEntry]);
 
   const handleDatePickerChange = (_event: DateTimePickerEvent, selectedDate?: Date) => {
@@ -142,7 +134,7 @@ export function FuelEntryScreen({ navigation, route }: Props) {
     setIsDatePickerVisible(false);
   };
 
-  const onSubmit = handleSubmit(async ({ odometer, fuelAmount, fuelLiters, fullTank, paidByUserId }) => {
+  const onSubmit = handleSubmit(async ({ odometer, fuelAmount, fuelLiters, paidByUserId }) => {
     if (!currentUser) return AppAlert.alert('Session expired', 'Please login again.');
     if (isEditing && !editingEntry) return AppAlert.alert('Entry not found', 'This fuel entry is no longer available.');
     if (editingEntry && getEntryOwnerId(editingEntry) !== currentUser.id) return AppAlert.alert('Edit not allowed', 'You can only edit your own fuel entries.');
@@ -156,9 +148,10 @@ export function FuelEntryScreen({ navigation, route }: Props) {
           userId: selectedPayer.id,
           userName: selectedPayer.name,
           odometer: Number(odometer),
+          createdAt: mergeDateWithExistingTime(entryDate, editingEntry.createdAt),
           fuelAmount: Number(fuelAmount),
           fuelLiters: Number(fuelLiters),
-          fullTank,
+          fullTank: editingEntry.fullTank ?? false,
         });
       } else {
         await addEntryOfflineFirst({
@@ -168,7 +161,7 @@ export function FuelEntryScreen({ navigation, route }: Props) {
           odometer: Number(odometer),
           fuelAmount: Number(fuelAmount),
           fuelLiters: Number(fuelLiters),
-          fullTank,
+          fullTank: false,
         });
       }
       navigation.goBack();
@@ -303,21 +296,10 @@ export function FuelEntryScreen({ navigation, route }: Props) {
                 </View>
                 <View style={styles.metricField}>
                   <Controller control={control} name="fuelLiters" render={({ field: { onChange, value } }) => (
-                    <AppTextField label="Liters (L)" value={value ?? ''} onChangeText={onChange} keyboardType="decimal-pad" placeholder="e.g. 24.6" error={errors.fuelLiters?.message} editable={!fullTankSelected} />
+                    <AppTextField label="Liters (L)" value={value ?? ''} onChangeText={onChange} keyboardType="decimal-pad" placeholder="e.g. 24.6" error={errors.fuelLiters?.message} />
                   )} />
                 </View>
               </View>
-            </View>
-
-            {/* Full Tank Switch */}
-            <View style={[styles.switchRow, { backgroundColor: colors.backgroundSecondary }]}>
-              <View style={styles.switchCopy}>
-                <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>Full Tank</Text>
-                <Text style={[styles.switchHint, { color: colors.textSecondary }]}>Fills {GRAND_I10_NIOS_TANK_CAPACITY_LITERS}L for Grand i10 Nios</Text>
-              </View>
-              <Controller control={control} name="fullTank" render={({ field: { onChange, value } }) => (
-                <Switch value={value} onValueChange={onChange} trackColor={{ false: colors.border, true: fuelColor }} thumbColor={value ? '#fff' : colors.textSecondary} />
-              )} />
             </View>
 
             {/* Actions */}

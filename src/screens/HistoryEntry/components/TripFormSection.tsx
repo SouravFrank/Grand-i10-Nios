@@ -1,11 +1,12 @@
 import { Control, Controller, FieldErrors } from 'react-hook-form';
 import { Switch, Text, View } from 'react-native';
 
+import { AppTextField } from '@/components/AppTextField';
 import { OdometerDigitInput } from '@/components/OdometerDigitInput';
 import { styles } from '@/screens/HistoryEntryScreen.styles';
 import { ThemeColors } from '@/theme/colors';
 
-type TripFormData = { startOdometer: string; endOdometer: string; isSharedTrip: boolean; };
+type TripFormData = { startOdometer: string; endOdometer: string; tripMileage?: string; isSharedTrip: boolean; };
 interface TripFormSectionProps { control: Control<TripFormData>; errors: FieldErrors<TripFormData>; lastOdometer: number; isDark: boolean; colors: ThemeColors; }
 
 export function TripFormSection({ control, errors, lastOdometer, isDark, colors }: TripFormSectionProps) {
@@ -31,6 +32,18 @@ export function TripFormSection({ control, errors, lastOdometer, isDark, colors 
             <OdometerDigitInput label="End Odometer" value={value} onChangeText={onChange} error={errors.endOdometer?.message as string | undefined} />
           )} />
         </View>
+      </View>
+      <View style={styles.fieldsGroup}>
+        <Controller control={control} name="tripMileage" render={({ field: { onChange, value } }) => (
+          <AppTextField
+            label="Trip Fuel Mileage (km/L, optional)"
+            value={value ?? ''}
+            onChangeText={onChange}
+            keyboardType="decimal-pad"
+            placeholder="Uses monthly mileage if blank"
+            error={errors.tripMileage?.message as string | undefined}
+          />
+        )} />
       </View>
       <View style={[styles.switchRow, { backgroundColor: colors.backgroundSecondary }]}>
         <View style={styles.switchCopy}>

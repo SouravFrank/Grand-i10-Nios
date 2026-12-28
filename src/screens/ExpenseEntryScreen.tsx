@@ -30,7 +30,7 @@ import { runSyncCycle } from '@/services/sync/syncEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { ExpenseCategory } from '@/types/models';
-import { dayjs, INDIA_DATE_FORMAT, mergeDateWithExistingTime } from '@/utils/day';
+import { dayjs, INDIA_DATE_FORMAT, mergeDateWithExistingTime, toLocalDayjs } from '@/utils/day';
 import { getEntryOwnerId, getEntryOwnerName } from '@/utils/entryOwnership';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'ExpenseEntryModal'>;
@@ -156,7 +156,9 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
   const isPassDeductionEdit = editingAnnualPassCategory === 'annual_pass_deduction';
 
   const [sharedExpense, setSharedExpense] = useState(editingEntry?.sharedTrip ?? false);
-  const [entryDate, setEntryDate] = useState(() => new Date(editingEntry?.createdAt ?? Date.now()));
+  const [entryDate, setEntryDate] = useState(() =>
+    editingEntry ? toLocalDayjs(editingEntry.createdAt).toDate() : new Date(),
+  );
   const [isDatePickerVisible, setIsDatePickerVisible] = useState(false);
   const [previousCategory, setPreviousCategory] = useState<string | undefined>(editingEntry?.expenseCategory);
   const [showMaintenanceOptions, setShowMaintenanceOptions] = useState(() => {

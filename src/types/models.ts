@@ -47,6 +47,7 @@ export type Entry = {
   tripId?: string;
   tripStage?: "start" | "end";
   tripDistanceKm?: number;
+  tripMileage?: number;
   fuelAmount?: number;
   fuelLiters?: number;
   fullTank?: boolean;
