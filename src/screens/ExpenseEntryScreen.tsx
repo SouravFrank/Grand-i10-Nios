@@ -95,20 +95,35 @@ function expenseRequiresOdometer(title: string) {
   return !NO_ODOMETER_EXPENSE_CATEGORIES.includes(category) && !isFastagRechargeExpense(title);
 }
 
-const expenseSchemaBase = z.object({
+const expenseSchema = z.object({
   odometer: z.string().trim(),
   expenseTitle: z.string().trim().min(2, 'Expense title is required.').max(48, 'Keep title under 48 characters.'),
-  cost: z.string().trim().min(1, 'Cost is required.').refine((value) => Number(value) > 0, 'Cost must be positive.'),
+  cost: z.string().trim().optional(),
   paidByUserId: z.string().trim().optional(),
-});
-
-const expenseSchema = expenseSchemaBase.superRefine((data, context) => {
+  paidWithAnnualPass: z.boolean().optional(),
+  passCrossings: z.string().trim().optional(),
+}).superRefine((data, context) => {
   const category = inferExpenseCategory(data.expenseTitle);
-  if (expenseRequiresOdometer(data.expenseTitle)) {
+  const isAnnualPassDeduction =
+    Boolean(data.paidWithAnnualPass) &&
+    (category === 'fasttag_toll_paid' ||
+      data.expenseTitle.trim().toLowerCase().includes('annual pass'));
+
+  if (expenseRequiresOdometer(data.expenseTitle) && !isAnnualPassDeduction) {
     if (!data.odometer) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: 'Odometer is required.', path: ['odometer'] });
     } else if (!/^\d{1,6}$/.test(data.odometer)) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: 'Use up to 6 digits.', path: ['odometer'] });
+    }
+  }
+
+  if (isAnnualPassDeduction) {
+    if (!data.passCrossings || !/^\d{1,3}$/.test(data.passCrossings) || Number(data.passCrossings) < 1) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter number of tolls used.', path: ['passCrossings'] });
+    }
+  } else {
+    if (!data.cost || Number.isNaN(Number(data.cost)) || Number(data.cost) <= 0) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Cost must be positive.', path: ['cost'] });
     }
   }
 
@@ -119,20 +134,9 @@ const expenseSchema = expenseSchemaBase.superRefine((data, context) => {
   }
 });
 
-// Annual Pass toll deductions never charge money (the pass covers the
-// crossing), so editing one must not require a positive cost.
-const annualPassDeductionEditSchema = expenseSchemaBase.extend({
-  cost: z.string().trim().optional(),
-}).superRefine((data, context) => {
-  if (!data.paidByUserId || data.paidByUserId.trim() === '') {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Select who paid.', path: ['paidByUserId'] });
-  } else if (!ALLOWED_USERS.some((user) => user.id === data.paidByUserId)) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Select a valid user.', path: ['paidByUserId'] });
-  }
-});
-
 type ExpenseForm = z.infer<typeof expenseSchema>;
 const SHAREABLE_CATEGORIES: ExpenseCategory[] = ['traffic_violation_fine', 'fasttag_toll_paid', 'parking'];
+const PASS_ACCENT = '#6366F1';
 
 export function ExpenseEntryScreen({ navigation, route }: Props) {
   const { colors, isDark } = useAppTheme();
@@ -211,23 +215,34 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
   }, [headerSlide, formSlide, opacity, orb1Scale, orb1TranslateY, orb2Scale, orb2TranslateX]);
 
   const { control, handleSubmit, watch, setValue, formState: { errors, isSubmitting } } = useForm<ExpenseForm>({
-    resolver: zodResolver(isPassDeductionEdit ? (annualPassDeductionEditSchema as unknown as typeof expenseSchema) : expenseSchema),
+    resolver: zodResolver(expenseSchema),
     defaultValues: {
       odometer: String(editingEntry?.odometer ?? lastOdometer),
       expenseTitle: editingEntry?.expenseTitle ?? '',
       cost: editingEntry?.cost ? String(editingEntry.cost) : '',
       paidByUserId: editingEntry?.userId ?? currentUser?.id ?? '',
+      paidWithAnnualPass: isPassDeductionEdit,
+      passCrossings: editingEntry?.annualPassCrossings ? String(editingEntry.annualPassCrossings) : '1',
     },
   });
 
   const selectedExpenseTitle = watch('expenseTitle');
   const selectedPaidByUserId = watch('paidByUserId');
+  const paidWithAnnualPass = Boolean(watch('paidWithAnnualPass'));
   const inferredCategory = inferExpenseCategory(selectedExpenseTitle);
-  const detectedCategory = editingAnnualPassCategory ?? inferredCategory;
+  const canToggleAnnualPass =
+    isPassDeductionEdit ||
+    (!editingAnnualPassCategory && inferredCategory === 'fasttag_toll_paid');
+  const isAnnualPassDeductionActive = canToggleAnnualPass && paidWithAnnualPass;
+  const detectedCategory: ExpenseCategory = isAnnualPassDeductionActive
+    ? 'annual_pass_deduction'
+    : editingAnnualPassCategory === 'annual_pass_purchase'
+      ? 'annual_pass_purchase'
+      : inferredCategory;
   const detectedCategoryMeta = categoryMeta[detectedCategory];
-  const showSharedToggle = SHAREABLE_CATEGORIES.includes(inferredCategory);
+  const showSharedToggle = isAnnualPassDeductionActive || SHAREABLE_CATEGORIES.includes(inferredCategory);
   const showPaidBySection = true;
-  const showOdometerSection = expenseRequiresOdometer(selectedExpenseTitle);
+  const showOdometerSection = !isAnnualPassDeductionActive && expenseRequiresOdometer(selectedExpenseTitle);
   const normalizedSelectedExpenseTitle = selectedExpenseTitle.trim().toLowerCase();
   const selectedMaintenanceSubcategory = maintenanceExpenseTitles.some((item) => item.title.toLowerCase() === normalizedSelectedExpenseTitle);
   const showMaintenanceSubcategories = showMaintenanceOptions || normalizedSelectedExpenseTitle === 'car maintenance' || selectedMaintenanceSubcategory;
@@ -247,6 +262,9 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
 
   const handleQuickCategoryPress = (title: (typeof quickExpenseCategories)[number]['title']) => {
     setShowMaintenanceOptions(title === 'Car Maintenance');
+    if (title !== 'FASTag Toll Paid' && paidWithAnnualPass && !isPassDeductionEdit) {
+      setValue('paidWithAnnualPass', false, { shouldValidate: false, shouldDirty: true });
+    }
     setValue('expenseTitle', title, { shouldValidate: true, shouldDirty: true });
   };
 
@@ -266,35 +284,66 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
     setIsDatePickerVisible(false);
   };
 
-  const onSubmit = handleSubmit(async ({ odometer, expenseTitle, cost, paidByUserId }) => {
+  const onSubmit = handleSubmit(async ({ odometer, expenseTitle, cost, paidByUserId, passCrossings, paidWithAnnualPass: formAnnualPass }) => {
     if (!currentUser) return AppAlert.alert('Session expired', 'Please login again.');
     if (isEditing && !editingEntry) return AppAlert.alert('Entry not found', 'This expense entry is no longer available.');
     if (editingEntry && getEntryOwnerId(editingEntry) !== currentUser.id) return AppAlert.alert('Edit not allowed', 'You can only edit your own expense entries.');
 
-    // Annual pass entries keep their category and pass fields; only their
-    // title, payer, date and (for purchases) amount are editable here.
-    const category = editingAnnualPassCategory ?? inferExpenseCategory(expenseTitle);
-    const shouldShare = editingAnnualPassCategory
-      ? (editingEntry?.sharedTrip ?? false)
-      : (SHAREABLE_CATEGORIES.includes(category) && sharedExpense);
-    const entryOdometer = expenseRequiresOdometer(expenseTitle) ? Number(odometer) : (editingEntry?.odometer ?? lastOdometer);
+    const inferred = inferExpenseCategory(expenseTitle);
+    const asAnnualPassDeduction =
+      Boolean(formAnnualPass) &&
+      (isPassDeductionEdit || (!editingAnnualPassCategory && inferred === 'fasttag_toll_paid'));
+    const category: ExpenseCategory = asAnnualPassDeduction
+      ? 'annual_pass_deduction'
+      : editingAnnualPassCategory === 'annual_pass_purchase'
+        ? 'annual_pass_purchase'
+        : inferred;
+    const shouldShare = asAnnualPassDeduction
+      ? sharedExpense
+      : editingAnnualPassCategory === 'annual_pass_purchase'
+        ? (editingEntry?.sharedTrip ?? false)
+        : (SHAREABLE_CATEGORIES.includes(category) && sharedExpense);
+    const entryOdometer =
+      !asAnnualPassDeduction && expenseRequiresOdometer(expenseTitle)
+        ? Number(odometer)
+        : (editingEntry?.odometer ?? lastOdometer);
     const selectedPayer = ALLOWED_USERS.find((user) => user.id === paidByUserId);
     if (!selectedPayer) return AppAlert.alert('Invalid payer', 'Select who paid/incurred this expense.');
     const entryUser = selectedPayer;
-    const entryCost = editingAnnualPassCategory === 'annual_pass_deduction' ? 0 : Number(cost);
+    const entryCost = asAnnualPassDeduction ? 0 : Number(cost);
+    const entryTime = editingEntry
+      ? mergeDateWithExistingTime(entryDate, editingEntry.createdAt)
+      : Date.now();
+    const trimmedTitle = expenseTitle.trim();
+    const finalTitle =
+      asAnnualPassDeduction && trimmedTitle.toLowerCase() === 'fastag toll paid'
+        ? 'Annual Pass Toll'
+        : trimmedTitle;
+    const activePass = asAnnualPassDeduction
+      ? entries
+          .filter((entry) => entry.type === 'expense' && entry.expenseCategory === 'annual_pass_purchase' && entry.createdAt <= entryTime)
+          .sort((a, b) => b.createdAt - a.createdAt)[0]
+      : undefined;
+    const passCrossingsCount = asAnnualPassDeduction ? Number(passCrossings) || 1 : undefined;
+    const passId = asAnnualPassDeduction ? (editingEntry?.annualPassId ?? activePass?.id) : undefined;
 
     try {
       if (editingEntry) {
         await updateEntryOfflineFirst(editingEntry.id, {
           userId: entryUser.id, userName: entryUser.name, odometer: entryOdometer,
-          createdAt: mergeDateWithExistingTime(entryDate, editingEntry.createdAt),
-          expenseCategory: category, expenseTitle: expenseTitle.trim(), cost: entryCost,
+          createdAt: entryTime,
+          expenseCategory: category, expenseTitle: finalTitle, cost: entryCost,
+          annualPassId: passId,
+          annualPassCrossings: passCrossingsCount,
+          annualPassTollValue: asAnnualPassDeduction ? editingEntry.annualPassTollValue : undefined,
           sharedTrip: shouldShare, sharedTripMarkedById: getEntryOwnerId(editingEntry), sharedTripMarkedByName: getEntryOwnerName(editingEntry),
         });
       } else {
         await addEntryOfflineFirst({
           type: 'expense', userId: entryUser.id, userName: entryUser.name, odometer: entryOdometer,
-          expenseCategory: category, expenseTitle: expenseTitle.trim(), cost: entryCost,
+          expenseCategory: category, expenseTitle: finalTitle, cost: entryCost,
+          annualPassId: passId,
+          annualPassCrossings: passCrossingsCount,
           sharedTrip: shouldShare, sharedTripMarkedById: currentUser.id, sharedTripMarkedByName: currentUser.name,
         });
       }
@@ -454,15 +503,25 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
                 </Text>
               </View>
 
-              {isPassDeductionEdit ? (
-                <View style={[styles.odoPanel, { backgroundColor: colors.backgroundSecondary }]}>
-                  <Text style={[styles.odoHint, { color: colors.textSecondary }]}>
-                    Toll crossing covered by the NHAI Annual Pass — no money is charged (₹0). Crossings used are managed from History → Add Record.
-                  </Text>
+              {canToggleAnnualPass && (
+                <View style={[styles.switchRow, { backgroundColor: colors.backgroundSecondary }]}>
+                  <View style={styles.switchCopy}>
+                    <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>Paid via Annual Pass</Text>
+                    <Text style={[styles.switchHint, { color: colors.textSecondary }]}>Deducts from 200 free tolls — ₹0 charged</Text>
+                  </View>
+                  <Controller control={control} name="paidWithAnnualPass" render={({ field: { onChange, value } }) => (
+                    <Switch value={Boolean(value)} onValueChange={onChange} trackColor={{ false: colors.border, true: PASS_ACCENT }} thumbColor={value ? '#fff' : colors.textSecondary} />
+                  )} />
                 </View>
+              )}
+
+              {isAnnualPassDeductionActive ? (
+                <Controller control={control} name="passCrossings" render={({ field: { onChange, value } }) => (
+                  <AppTextField label="Tolls / Crossings Used" value={value ?? ''} onChangeText={onChange} keyboardType="numeric" placeholder="e.g. 1" error={errors.passCrossings?.message} />
+                )} />
               ) : (
                 <Controller control={control} name="cost" render={({ field: { onChange, value } }) => (
-                  <AppTextField label="Amount (₹)" value={value} onChangeText={onChange} keyboardType="decimal-pad" placeholder="e.g. 950" error={errors.cost?.message} />
+                  <AppTextField label="Amount (₹)" value={value ?? ''} onChangeText={onChange} keyboardType="decimal-pad" placeholder="e.g. 950" error={errors.cost?.message} />
                 )} />
               )}
             </View>
@@ -484,7 +543,7 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
                 <View style={styles.switchCopy}>
                   <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>Shared Expense</Text>
                   <Text style={[styles.switchHint, { color: colors.textSecondary }]}>
-                    {inferredCategory === 'fasttag_toll_paid' ? 'Toll was paid on a shared trip' : inferredCategory === 'parking' ? 'Parking expense was shared' : 'Violation expense was shared'}
+                    {isAnnualPassDeductionActive || inferredCategory === 'fasttag_toll_paid' ? 'Toll was paid on a shared trip' : inferredCategory === 'parking' ? 'Parking expense was shared' : 'Violation expense was shared'}
                   </Text>
                 </View>
                 <Switch value={sharedExpense} onValueChange={setSharedExpense} trackColor={{ false: colors.border, true: expenseColor }} thumbColor={sharedExpense ? '#fff' : colors.textSecondary} />

@@ -199,7 +199,7 @@ export function AnnualPassFormSection({ control, errors, isDark, colors }: Annua
                     name="passTollValue"
                     render={({ field: { onChange, value } }) => (
                       <AppTextField
-                        label="Toll Value Covered (₹)"
+                        label="Toll Value Covered (₹, optional)"
                         value={value ?? ''}
                         onChangeText={onChange}
                         keyboardType="decimal-pad"

@@ -61,7 +61,25 @@ const parkingSchema = baseSchema.extend({
   category: z.literal('parking'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), parkingAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'), parkingLocation: z.string().trim().min(1, 'Required.'), isSharedTrip: z.boolean(),
 });
 const fasttagSchema = baseSchema.extend({
-  category: z.literal('fasttag'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), tollAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'), tollLocation: z.string().trim().optional(), isSharedTrip: z.boolean(), fasttagType: z.enum(['toll_paid', 'recharge']).optional(),
+  category: z.literal('fasttag'),
+  odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
+  tollAmount: z.string().trim().optional(),
+  tollLocation: z.string().trim().optional(),
+  isSharedTrip: z.boolean(),
+  fasttagType: z.enum(['toll_paid', 'recharge']).optional(),
+  paidWithAnnualPass: z.boolean().optional(),
+  passCrossings: z.string().trim().optional(),
+}).superRefine((data, context) => {
+  const isAnnualPassDeduction = data.fasttagType !== 'recharge' && Boolean(data.paidWithAnnualPass);
+  if (isAnnualPassDeduction) {
+    if (!data.passCrossings || !/^\d{1,3}$/.test(data.passCrossings) || Number(data.passCrossings) < 1) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter number of tolls used.', path: ['passCrossings'] });
+    }
+  } else {
+    if (!data.tollAmount || Number.isNaN(Number(data.tollAmount)) || Number(data.tollAmount) <= 0) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Amount must be positive.', path: ['tollAmount'] });
+    }
+  }
 });
 const annualPassSchema = baseSchema.extend({
   category: z.literal('annual_pass'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), annualPassType: z.enum(['purchase', 'deduction']), passAmount: z.string().trim().optional(), passExpiryDate: z.date().optional(), passMaxTrips: z.string().trim().optional(), passCrossings: z.string().trim().optional(), passTollValue: z.string().trim().optional(), isSharedTrip: z.boolean(),
@@ -74,8 +92,7 @@ const annualPassSchema = baseSchema.extend({
     if (!data.passMaxTrips || !/^\d{1,4}$/.test(data.passMaxTrips) || Number(data.passMaxTrips) < 1) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter the crossing limit (e.g. 200).', path: ['passMaxTrips'] });
   } else {
     if (!data.passCrossings || !/^\d{1,3}$/.test(data.passCrossings) || Number(data.passCrossings) < 1) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Enter crossings used.', path: ['passCrossings'] });
-    const tollValue = Number(data.passTollValue);
-    if (!data.passTollValue || Number.isNaN(tollValue) || tollValue <= 0) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Toll value is required and must be positive.', path: ['passTollValue'] });
+    if (data.passTollValue && !(Number(data.passTollValue) >= 0)) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Must be a positive amount.', path: ['passTollValue'] });
   }
 });
 const historyFormSchema = z.discriminatedUnion('category', [tripSchema, fuelSchema, parkingSchema, fasttagSchema, annualPassSchema]);
@@ -121,6 +138,8 @@ function getHistoryFormDefaults(category: EntryCategory, entryDate: Date, ownerI
         tollLocation: '',
         isSharedTrip: false,
         fasttagType: 'toll_paid',
+        paidWithAnnualPass: false,
+        passCrossings: '1',
       };
     case 'annual_pass':
       return {
@@ -208,11 +227,25 @@ export function HistoryEntryScreen({ navigation }: Props) {
         await addEntryOfflineFirst({ type: 'expense', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer), expenseCategory: 'parking' as ExpenseCategory, expenseTitle: values.parkingLocation, cost: Number(values.parkingAmount), createdAt: entryTime, sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined });
       } else if (values.category === 'fasttag') {
         const isRecharge = values.fasttagType === 'recharge';
-        const title = isRecharge ? 'FASTag Recharge' : 'FASTag Toll Paid';
+        const isAnnualPassDeduction = !isRecharge && Boolean(values.paidWithAnnualPass);
         if (isRecharge) {
-          await addEntryOfflineFirst({ type: 'expense', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer), expenseCategory: 'utility_addon' as ExpenseCategory, expenseTitle: title, cost: Number(values.tollAmount), createdAt: entryTime });
+          await addEntryOfflineFirst({ type: 'expense', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer), expenseCategory: 'utility_addon' as ExpenseCategory, expenseTitle: 'FASTag Recharge', cost: Number(values.tollAmount), createdAt: entryTime });
+        } else if (isAnnualPassDeduction) {
+          const activePass = entries
+            .filter((entry) => entry.type === 'expense' && entry.expenseCategory === 'annual_pass_purchase' && entry.createdAt <= entryTime)
+            .sort((a, b) => b.createdAt - a.createdAt)[0];
+          await addEntryOfflineFirst({
+            type: 'expense', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer),
+            expenseCategory: 'annual_pass_deduction' as ExpenseCategory,
+            expenseTitle: 'Annual Pass Toll',
+            cost: 0,
+            annualPassId: activePass?.id,
+            annualPassCrossings: Number(values.passCrossings) || 1,
+            createdAt: entryTime,
+            sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined,
+          });
         } else {
-          await addEntryOfflineFirst({ type: 'expense', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer), expenseCategory: 'fasttag_toll_paid' as ExpenseCategory, expenseTitle: title, cost: Number(values.tollAmount), createdAt: entryTime, sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined });
+          await addEntryOfflineFirst({ type: 'expense', userId: selectedOwner.id, userName: selectedOwner.name, odometer: Number(values.odometer), expenseCategory: 'fasttag_toll_paid' as ExpenseCategory, expenseTitle: 'FASTag Toll Paid', cost: Number(values.tollAmount), createdAt: entryTime, sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined });
         }
       } else if (values.category === 'annual_pass') {
         if (values.annualPassType === 'purchase') {
@@ -240,7 +273,7 @@ export function HistoryEntryScreen({ navigation }: Props) {
             cost: 0,
             annualPassId: activePass?.id,
             annualPassCrossings: Number(values.passCrossings) || 1,
-            annualPassTollValue: Number(values.passTollValue),
+            annualPassTollValue: values.passTollValue?.trim() ? Number(values.passTollValue) : undefined,
             createdAt: entryTime,
             sharedTrip: values.isSharedTrip, sharedTripMarkedById: values.isSharedTrip ? currentUser.id : undefined, sharedTripMarkedByName: values.isSharedTrip ? currentUser.name : undefined,
           });

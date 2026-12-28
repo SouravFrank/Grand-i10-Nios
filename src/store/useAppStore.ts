@@ -105,6 +105,9 @@ type UpdateEntryInput = {
   expenseCategory?: ExpenseCategory;
   expenseTitle?: string;
   cost?: number;
+  annualPassId?: string;
+  annualPassCrossings?: number;
+  annualPassTollValue?: number;
   sharedTrip?: boolean;
   sharedTripMarkedById?: string;
   sharedTripMarkedByName?: string;
@@ -674,6 +677,24 @@ export const useAppStore = create<AppState>()(
               ? (updates.expenseTitle ?? targetEntry.expenseTitle)
               : undefined,
           cost: updates.cost,
+          annualPassId:
+            targetEntry.type === "expense"
+              ? "annualPassId" in updates
+                ? updates.annualPassId
+                : targetEntry.annualPassId
+              : undefined,
+          annualPassCrossings:
+            targetEntry.type === "expense"
+              ? "annualPassCrossings" in updates
+                ? updates.annualPassCrossings
+                : targetEntry.annualPassCrossings
+              : undefined,
+          annualPassTollValue:
+            targetEntry.type === "expense"
+              ? "annualPassTollValue" in updates
+                ? updates.annualPassTollValue
+                : targetEntry.annualPassTollValue
+              : undefined,
           sharedTrip:
             updates.sharedTrip !== undefined
               ? updates.sharedTrip
