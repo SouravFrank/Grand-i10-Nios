@@ -93,6 +93,7 @@ export function HomeScreen({ navigation }: Props) {
     updateCarSpec(updates);
 
     if (!currentUser) {
+      void runSyncCycle();
       return;
     }
 
@@ -116,9 +117,10 @@ export function HomeScreen({ navigation }: Props) {
           },
         ],
       });
-      void runSyncCycle();
     } catch {
-      // Spec values are already saved locally; entry history sync failure should not block UI.
+      // Spec values are already saved locally; still sync carSpec even if entry creation fails.
+    } finally {
+      void runSyncCycle();
     }
   };
 
