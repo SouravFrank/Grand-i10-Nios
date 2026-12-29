@@ -38,8 +38,8 @@ import { getEntryOwnerId, getEntryOwnerName } from '@/utils/entryOwnership';
 type Props = NativeStackScreenProps<AppStackParamList, 'ExpenseEntryModal'>;
 
 const quickExpenseCategories = [
-  { title: 'FASTag Toll Paid', shortLabel: 'FASTag Toll', icon: 'toll', accent: '#F97316' },
-  { title: 'FASTag Recharge', shortLabel: 'Recharge', icon: 'account-balance-wallet', accent: '#EA580C' },
+  { title: 'FASTag Toll Paid', shortLabel: 'FASTag Toll Paid', icon: 'toll', accent: '#F97316' },
+  { title: 'FASTag Recharge', shortLabel: 'FASTag Recharge', icon: 'account-balance-wallet', accent: '#EA580C' },
   { title: 'Parking Fees', shortLabel: 'Parking', icon: 'local-parking', accent: '#0EA5E9' },
   { title: 'Traffic Violation', shortLabel: 'Traffic Fine', icon: 'gavel', accent: '#EF4444' },
   { title: 'Car Maintenance', shortLabel: 'Maintenance', icon: 'build', accent: '#8B5CF6' },
