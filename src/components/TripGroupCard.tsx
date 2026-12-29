@@ -31,6 +31,7 @@ import Animated, {
 
 import { TripCard } from '@/components/CardVariants';
 import { HistoryItemCard } from '@/components/HistoryItemCard';
+import { TollGateIcon } from '@/components/TollGateIcon';
 import { baseStyles } from '@/components/cardStyles';
 import { resolveCardTheme } from '@/components/cardThemes';
 import { useAppTheme } from '@/theme/useAppTheme';
@@ -279,7 +280,12 @@ export function TripGroupCard({
                           { backgroundColor: childTheme.accentAlpha(0.14) },
                         ]}
                       >
-                        <MaterialIcons name={childTheme.icon} size={13} color={childTheme.accent} />
+                        {childEntry.expenseCategory === 'fasttag_toll_paid' ||
+                        childEntry.expenseCategory === 'annual_pass_deduction' ? (
+                          <TollGateIcon size={15} color={childTheme.accent} />
+                        ) : (
+                          <MaterialIcons name={childTheme.icon} size={13} color={childTheme.accent} />
+                        )}
                       </View>
                       <View style={styles.childRowCopy}>
                         <Text

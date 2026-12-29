@@ -1,5 +1,6 @@
 import { AppTextField } from '@/components/AppTextField';
 import { FastagBrandIcon } from '@/components/FastagBrandIcon';
+import { TollGateIcon } from '@/components/TollGateIcon';
 import { styles } from '@/screens/HistoryEntryScreen.styles';
 import { ThemeColors } from '@/theme/colors';
 import { Control, Controller, FieldErrors } from 'react-hook-form';
@@ -63,7 +64,7 @@ export function FastagFormSection({ control, errors, colors }: FastagFormSection
                           borderWidth: 1.5,
                           borderColor: !isRecharge ? colors.primary : colors.border,
                         }}>
-                        <FastagBrandIcon size={18} color={!isRecharge ? colors.primary : colors.textPrimary} />
+                        <TollGateIcon size={19} color={!isRecharge ? colors.primary : colors.textPrimary} />
                         <Text style={{ fontSize: 13, fontWeight: '800', color: !isRecharge ? colors.primary : colors.textPrimary }}>
                           Toll Paid
                         </Text>

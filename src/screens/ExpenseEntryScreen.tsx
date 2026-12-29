@@ -26,6 +26,7 @@ import { FastagBrandIcon } from '@/components/FastagBrandIcon';
 import { GradientActionButton } from '@/components/GradientActionButton';
 import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { OdometerDigitInput } from '@/components/OdometerDigitInput';
+import { TollGateIcon } from '@/components/TollGateIcon';
 import { ALLOWED_USERS } from '@/constants/users';
 import type { AppStackParamList } from '@/navigation/types';
 import { runSyncCycle } from '@/services/sync/syncEngine';
@@ -449,7 +450,9 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
           </View>
 
           <View style={[styles.headerBadge, { backgroundColor: `${accent}1A`, borderColor: `${accent}33` }]}>
-            {isFastagCategoryIcon && !isAnnualPassDeductionActive ? (
+            {detectedCategory === 'fasttag_toll_paid' || detectedCategory === 'annual_pass_deduction' ? (
+              <TollGateIcon size={21} color={accent} />
+            ) : isFastagCategoryIcon ? (
               <FastagBrandIcon size={20} color={accent} />
             ) : (
               <MaterialIcons name={detectedCategoryMeta.icon} size={20} color={accent} />
@@ -609,7 +612,11 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
             <View style={styles.sectionHeaderRow}>
               <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Category</Text>
               <View style={[styles.detectedBadge, { backgroundColor: `${accent}14` }]}>
-                <MaterialIcons name={detectedCategoryMeta.icon} size={12} color={accent} />
+                {detectedCategory === 'fasttag_toll_paid' || detectedCategory === 'annual_pass_deduction' ? (
+                  <TollGateIcon size={13} color={accent} />
+                ) : (
+                  <MaterialIcons name={detectedCategoryMeta.icon} size={12} color={accent} />
+                )}
                 <Text style={[styles.detectedBadgeText, { color: accent }]}>
                   {detectedCategoryMeta.label}
                 </Text>
@@ -627,7 +634,8 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
                   item.title === 'FASTag Toll Paid' && isAnnualPassDeductionActive
                     ? PASS_ACCENT
                     : item.accent;
-                const isFastag = item.title.startsWith('FASTag');
+                const isTollPaidChip = item.title === 'FASTag Toll Paid';
+                const isFastagRechargeChip = item.title === 'FASTag Recharge';
 
                 return (
                   <Pressable
@@ -648,7 +656,9 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
                         { backgroundColor: active ? chipAccent : `${chipAccent}18` },
                       ]}
                     >
-                      {isFastag ? (
+                      {isTollPaidChip ? (
+                        <TollGateIcon size={16} color={active ? '#FFFFFF' : chipAccent} />
+                      ) : isFastagRechargeChip ? (
                         <FastagBrandIcon size={15} color={active ? '#FFFFFF' : chipAccent} />
                       ) : (
                         <MaterialIcons

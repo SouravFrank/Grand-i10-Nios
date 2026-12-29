@@ -1,4 +1,5 @@
 import { FastagBrandIcon } from '@/components/FastagBrandIcon';
+import { TollGateIcon } from '@/components/TollGateIcon';
 import type { EntryRecord } from '@/types/models';
 import { formatLocalDate, formatLocalDateTime } from '@/utils/day';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
@@ -28,10 +29,13 @@ function CardHeader({
   trailing?: React.ReactNode;
   children?: React.ReactNode;
 }) {
-  const isFasttagItem =
+  const isTollPaidItem =
     entry.expenseCategory === 'fasttag_toll_paid' ||
-    theme.icon === 'toll' ||
-    Boolean(entry.expenseTitle?.toLowerCase().includes('fastag'));
+    entry.expenseCategory === 'annual_pass_deduction';
+  const isFasttagItem =
+    !isTollPaidItem &&
+    (theme.icon === 'toll' ||
+      Boolean(entry.expenseTitle?.toLowerCase().includes('fastag')));
 
   return (
     <View style={baseStyles.headerRow}>
@@ -45,7 +49,9 @@ function CardHeader({
           },
         ]}
       >
-        {isFasttagItem ? (
+        {isTollPaidItem ? (
+          <TollGateIcon size={19} color={theme.accent} />
+        ) : isFasttagItem ? (
           <FastagBrandIcon size={17} color={theme.accent} />
         ) : (
           <MaterialIcons name={theme.icon} size={18} color={theme.accent} />
