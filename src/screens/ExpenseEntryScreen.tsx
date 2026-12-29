@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import Animated, { FadeInDown, FadeOutUp, LinearTransition } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 
 import { AnimatedSwitch } from '@/components/AnimatedSwitch';
@@ -24,8 +24,8 @@ import { AppAlert } from '@/components/AppAlert';
 import { AppTextField } from '@/components/AppTextField';
 import { FastagBrandIcon } from '@/components/FastagBrandIcon';
 import { GradientActionButton } from '@/components/GradientActionButton';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { OdometerDigitInput } from '@/components/OdometerDigitInput';
-import { ScreenContainer } from '@/components/ScreenContainer';
 import { ALLOWED_USERS } from '@/constants/users';
 import type { AppStackParamList } from '@/navigation/types';
 import { runSyncCycle } from '@/services/sync/syncEngine';
@@ -410,12 +410,13 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
     (inferredCategory === 'fasttag_toll_paid' || isFastagRechargeExpense(selectedExpenseTitle));
 
   return (
-    <ScreenContainer>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['left', 'right', 'top']}>
       <View style={styles.screenRoot}>
-        {/* Ambient category wash at top */}
+        {/* Animated liquid orbs + subtle category wash */}
+        <LiquidOrbsBackground primaryColor={accent} />
         <LinearGradient
           pointerEvents="none"
-          colors={[`${accent}${isDark ? '26' : '1F'}`, 'transparent']}
+          colors={[`${accent}${isDark ? '22' : '18'}`, 'transparent']}
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 1 }}
           style={styles.topWash}
@@ -992,11 +993,12 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
           />
         </View>
       </View>
-    </ScreenContainer>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: { flex: 1 },
   screenRoot: { flex: 1, position: 'relative' },
   topWash: {
     position: 'absolute',
