@@ -6,13 +6,26 @@ import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Image, Modal, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Animated,
+  Image,
+  Modal,
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 
 import { AppAlert, AppAlertProvider } from '@/components/AppAlert';
 import { AppTextField } from '@/components/AppTextField';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { OdometerDigitInput } from '@/components/OdometerDigitInput';
 import { TyreHealthSection } from '@/components/TyreHealthSection';
 import { pushDocumentToRealtimeDb } from '@/services/realtime/documentsRepository';
@@ -27,8 +40,8 @@ import type {
 } from '@/types/models';
 import { dayjs, INDIA_DATE_FORMAT, normalizeIndianDate } from '@/utils/day';
 
-import insurancePdf from '../../assets/pdf/insurence.pdf';
 import fastagLogo from '../../assets/images/fastag-seeklogo.webp';
+import insurancePdf from '../../assets/pdf/insurence.pdf';
 import numberPlateJpg from '../../assets/pdf/number_plate.jpg';
 import pdiReportPdf from '../../assets/pdf/pdi_report.pdf';
 import rcPdf from '../../assets/pdf/RC.pdf';
@@ -51,7 +64,15 @@ type SpecRow = {
 };
 
 type CarSpecTab = 'health' | 'on_road' | 'identity';
-type LegalGalleryKey = 'pucc' | 'insurance' | 'rc' | 'fitness' | 'roadTax' | 'numberPlate' | 'pdiReport' | 'tyreWarranty';
+type LegalGalleryKey =
+  | 'pucc'
+  | 'insurance'
+  | 'rc'
+  | 'fitness'
+  | 'roadTax'
+  | 'numberPlate'
+  | 'pdiReport'
+  | 'tyreWarranty';
 
 type LegalGalleryItem = {
   key: LegalGalleryKey;
@@ -59,6 +80,36 @@ type LegalGalleryItem = {
   subtitle: string;
   icon: keyof typeof MaterialIcons.glyphMap;
   accent: string;
+};
+
+const TAB_CONFIG: Array<{
+  key: CarSpecTab;
+  label: string;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  accent: string;
+}> = [
+  { key: 'health', label: 'Health', icon: 'heart-pulse', accent: '#10B981' },
+  { key: 'on_road', label: 'On Road', icon: 'shield-car', accent: '#F97316' },
+  { key: 'identity', label: 'Identity', icon: 'card-account-details', accent: '#6366F1' },
+];
+
+const FIELD_ICONS: Partial<Record<CarSpecEditableFieldKey, keyof typeof MaterialCommunityIcons.glyphMap>> = {
+  lastMaintenanceDate: 'wrench',
+  lastCoolantRefillOn: 'water',
+  lastEngineOilChangedOn: 'oil',
+  lastBrakeFluidChangedOn: 'car-brake-fluid-level',
+  lastGearboxOilChangedOn: 'cog',
+  lastAirFilterChangedOn: 'air-filter',
+  lastOilFilterChangedOn: 'filter',
+  lastAcFilterChangedOn: 'fan',
+  lastSparkPlugsChangedOn: 'flash',
+  lastBatteryChangedOn: 'car-battery',
+  lastBrakePadsChangedOn: 'car-brake-alert',
+  lastWheelAlignmentOn: 'tire',
+  puccExpireDate: 'leaf',
+  insuranceValidUpTo: 'shield-check',
+  taxValidUpTo: 'receipt',
+  fitnessValidUpTo: 'certificate',
 };
 
 const HEALTH_EDITABLE_CONFIG: { key: CarSpecEditableFieldKey; label: string; intervalKm?: number }[] = [
@@ -84,14 +135,14 @@ const ON_ROAD_EDITABLE_CONFIG: { key: CarSpecEditableFieldKey; label: string }[]
 ];
 
 const LEGAL_GALLERY_ITEMS: LegalGalleryItem[] = [
-  { key: 'pucc', title: 'PUCC', subtitle: 'Pollution certificate', icon: 'eco', accent: '#2F7D32' },
-  { key: 'insurance', title: 'Insurance', subtitle: 'Insurance policy document', icon: 'policy', accent: '#0A6B7A' },
-  { key: 'rc', title: 'RC', subtitle: 'Registration certificate', icon: 'description', accent: '#0057B8' },
-  { key: 'fitness', title: 'Fitness', subtitle: 'Fitness certificate', icon: 'verified', accent: '#8E5A00' },
-  { key: 'roadTax', title: 'Road Tax', subtitle: 'Tax payment proof', icon: 'account-balance-wallet', accent: '#7A1FA2' },
-  { key: 'numberPlate', title: 'Number Plate', subtitle: 'Registration plate photo', icon: 'directions-car', accent: '#455A64' },
-  { key: 'pdiReport', title: 'PDI Report', subtitle: 'Pre-delivery inspection report', icon: 'fact-check', accent: '#B71C1C' },
-  { key: 'tyreWarranty', title: 'Tyre Warranty', subtitle: 'Tyre warranty card Yokohama', icon: 'settings', accent: '#1565C0' },
+  { key: 'pucc', title: 'PUCC', subtitle: 'Pollution certificate', icon: 'eco', accent: '#10B981' },
+  { key: 'insurance', title: 'Insurance', subtitle: 'Policy document', icon: 'policy', accent: '#0EA5E9' },
+  { key: 'rc', title: 'RC', subtitle: 'Registration cert', icon: 'description', accent: '#2563EB' },
+  { key: 'fitness', title: 'Fitness', subtitle: 'Fitness certificate', icon: 'verified', accent: '#F59E0B' },
+  { key: 'roadTax', title: 'Road Tax', subtitle: 'Tax payment proof', icon: 'account-balance-wallet', accent: '#8B5CF6' },
+  { key: 'numberPlate', title: 'Number Plate', subtitle: 'Plate photo', icon: 'directions-car', accent: '#475569' },
+  { key: 'pdiReport', title: 'PDI Report', subtitle: 'Inspection report', icon: 'fact-check', accent: '#EF4444' },
+  { key: 'tyreWarranty', title: 'Tyre Warranty', subtitle: 'Yokohama card', icon: 'settings', accent: '#0284C7' },
 ];
 
 async function openFileByUri(localUri: string, mimeType: string, cacheFileName: string): Promise<void> {
@@ -101,7 +152,7 @@ async function openFileByUri(localUri: string, mimeType: string, cacheFileName: 
     const contentUri = await FileSystem.getContentUriAsync(cacheUri);
     await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
       data: contentUri,
-      flags: 1, 
+      flags: 1,
       type: mimeType,
     });
   } else {
@@ -167,17 +218,17 @@ function parseExistingDate(value: string): Date {
 }
 
 const MAINTENANCE_INTERVALS_DAYS: Partial<Record<CarSpecEditableFieldKey, number>> = {
-  lastMaintenanceDate: 180,       
-  lastCoolantRefillOn: 730,       
-  lastEngineOilChangedOn: 365,    
-  lastBrakeFluidChangedOn: 730,   
-  lastGearboxOilChangedOn: 1825,  
-  lastAirFilterChangedOn: 365,    
-  lastOilFilterChangedOn: 365,    
-  lastAcFilterChangedOn: 365,     
-  lastSparkPlugsChangedOn: 1095,  
-  lastBatteryChangedOn: 1095,     
-  lastBrakePadsChangedOn: 730,    
+  lastMaintenanceDate: 180,
+  lastCoolantRefillOn: 730,
+  lastEngineOilChangedOn: 365,
+  lastBrakeFluidChangedOn: 730,
+  lastGearboxOilChangedOn: 1825,
+  lastAirFilterChangedOn: 365,
+  lastOilFilterChangedOn: 365,
+  lastAcFilterChangedOn: 365,
+  lastSparkPlugsChangedOn: 1095,
+  lastBatteryChangedOn: 1095,
+  lastBrakePadsChangedOn: 730,
 };
 
 type TrafficLightColor = 'green' | 'yellow' | 'orange' | 'red';
@@ -187,7 +238,6 @@ function convertDaysToYMD(days: number): { years: number; months: number; days: 
   const remainingDaysAfterYears = days % 365;
   const months = Math.floor(remainingDaysAfterYears / 30);
   const remainingDays = remainingDaysAfterYears % 30;
-  
   return { years, months, days: remainingDays };
 }
 
@@ -199,7 +249,11 @@ function formatYMD({ years, months, days }: { years: number; months: number; day
   return parts.length > 0 ? parts.join(' ') : '0D';
 }
 
-function getTrafficLightStatus(value: string, fieldKey: CarSpecEditableFieldKey, isExpiryDate: boolean): { color: TrafficLightColor, hex: string, rgba: string, text: string, remainingDays: number } | null {
+function getTrafficLightStatus(
+  value: string,
+  fieldKey: CarSpecEditableFieldKey,
+  isExpiryDate: boolean,
+): { color: TrafficLightColor; hex: string; rgba: string; text: string; remainingDays: number } | null {
   if (value === 'Not set' || !value) {
     return null;
   }
@@ -209,41 +263,45 @@ function getTrafficLightStatus(value: string, fieldKey: CarSpecEditableFieldKey,
   }
 
   const today = dayjs().startOf('day');
-  const dueDate = !isExpiryDate 
+  const dueDate = !isExpiryDate
     ? parsed.add(MAINTENANCE_INTERVALS_DAYS[fieldKey] ?? 365, 'day').startOf('day')
     : parsed.startOf('day');
   const remainingDays = dueDate.diff(today, 'day');
 
   let color: TrafficLightColor = 'green';
-  let hex = '#10B981'; 
-  let rgba = 'rgba(16, 185, 129, 0.15)';
+  let hex = '#10B981';
+  let rgba = 'rgba(16, 185, 129, 0.14)';
 
   if (remainingDays <= 0) {
     color = 'red';
     hex = '#EF4444';
-    rgba = 'rgba(239, 68, 68, 0.15)';
+    rgba = 'rgba(239, 68, 68, 0.14)';
   } else if (remainingDays <= 15) {
     color = 'orange';
     hex = '#F97316';
-    rgba = 'rgba(249, 115, 22, 0.15)';
+    rgba = 'rgba(249, 115, 22, 0.14)';
   } else if (remainingDays <= 60) {
     color = 'yellow';
     hex = '#EAB308';
-    rgba = 'rgba(234, 179, 8, 0.15)';
+    rgba = 'rgba(234, 179, 8, 0.14)';
   }
 
-  const statusText = remainingDays < 0
-    ? `Overdue by ${formatYMD(convertDaysToYMD(Math.abs(remainingDays)))}`
-    : remainingDays === 0
-      ? 'Due today'
-      : `${formatYMD(convertDaysToYMD(remainingDays))} left`;
+  const statusText =
+    remainingDays < 0
+      ? `Overdue ${formatYMD(convertDaysToYMD(Math.abs(remainingDays)))}`
+      : remainingDays === 0
+        ? 'Due today'
+        : `${formatYMD(convertDaysToYMD(remainingDays))} left`;
 
   return { color, hex, rgba, text: statusText, remainingDays };
 }
 
 const WHEEL_ALIGNMENT_INTERVAL_KM = 5000;
 
-function getWheelAlignmentStatus(lastAlignmentOdometer: number | undefined, currentOdometer: number): { color: TrafficLightColor; hex: string; rgba: string; text: string; remainingKm: number } | null {
+function getWheelAlignmentStatus(
+  lastAlignmentOdometer: number | undefined,
+  currentOdometer: number,
+): { color: TrafficLightColor; hex: string; rgba: string; text: string; remainingKm: number } | null {
   if (lastAlignmentOdometer === undefined || lastAlignmentOdometer <= 0) {
     return null;
   }
@@ -252,35 +310,49 @@ function getWheelAlignmentStatus(lastAlignmentOdometer: number | undefined, curr
 
   let color: TrafficLightColor = 'green';
   let hex = '#10B981';
-  let rgba = 'rgba(16, 185, 129, 0.15)';
+  let rgba = 'rgba(16, 185, 129, 0.14)';
 
   if (remainingKm <= 0) {
     color = 'red';
     hex = '#EF4444';
-    rgba = 'rgba(239, 68, 68, 0.15)';
+    rgba = 'rgba(239, 68, 68, 0.14)';
   } else if (remainingKm <= 500) {
     color = 'orange';
     hex = '#F97316';
-    rgba = 'rgba(249, 115, 22, 0.15)';
+    rgba = 'rgba(249, 115, 22, 0.14)';
   } else if (remainingKm <= 1500) {
     color = 'yellow';
     hex = '#EAB308';
-    rgba = 'rgba(234, 179, 8, 0.15)';
+    rgba = 'rgba(234, 179, 8, 0.14)';
   }
 
-  const statusText = remainingKm < 0
-    ? `Overdue by ${Math.abs(remainingKm).toLocaleString()} km`
-    : remainingKm === 0
-      ? 'Due now'
-      : `${remainingKm.toLocaleString()} km left`;
+  const statusText =
+    remainingKm < 0
+      ? `Overdue ${Math.abs(remainingKm).toLocaleString()} km`
+      : remainingKm === 0
+        ? 'Due now'
+        : `${remainingKm.toLocaleString()} km left`;
 
   return { color, hex, rgba, text: statusText, remainingKm };
 }
 
-export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, onSaveFieldEdit }: CarInfoBottomSheetProps) {
+function pairItems<T>(items: T[]): T[][] {
+  const pairs: T[][] = [];
+  for (let index = 0; index < items.length; index += 2) {
+    pairs.push(items.slice(index, index + 2));
+  }
+  return pairs;
+}
+
+export function CarInfoBottomSheet({
+  visible,
+  carSpec,
+  lastOdometer,
+  onClose,
+  onSaveFieldEdit,
+}: CarInfoBottomSheetProps) {
   const { colors, isDark } = useAppTheme();
-  const secondarySurfaceColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)';
-  const shellSurfaceColor = isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)';
+  const secondarySurfaceColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.045)';
 
   const entries = useAppStore((state) => state.entries);
   const currentUser = useAppStore((state) => state.currentUser);
@@ -294,55 +366,68 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
-  const pickAndUploadDocument = useCallback(async (docKey: CarDocumentKey, docTitle: string) => {
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'image/*'],
-        copyToCacheDirectory: true,
-      });
+  const activeTabMeta = TAB_CONFIG.find((t) => t.key === activeTab) ?? TAB_CONFIG[0];
+  const tabAccent = activeTabMeta.accent;
 
-      if (result.canceled || !result.assets || result.assets.length === 0) return;
-
-      const pickedFile = result.assets[0];
-      if (!pickedFile.uri || !pickedFile.name) {
-        AppAlert.alert('Error', 'Could not read the selected file.');
-        return;
-      }
-
-      if (pickedFile.size && pickedFile.size > 5 * 1024 * 1024) {
-        AppAlert.alert(
-          'File too large',
-          `The selected file is ${(pickedFile.size / (1024 * 1024)).toFixed(1)} MB. Please choose a file under 5 MB to ensure reliable sync.`,
-        );
-        return;
-      }
-
-      setIsUploading(true);
-      const mimeType = pickedFile.mimeType ?? 'application/pdf';
-
-      const { localDoc, base64Data } = await saveDocumentFromUri(docKey, pickedFile.uri, pickedFile.name, mimeType);
-
+  const pickAndUploadDocument = useCallback(
+    async (docKey: CarDocumentKey, docTitle: string) => {
       try {
-        await pushDocumentToRealtimeDb(docKey, {
-          data: base64Data,
-          fileName: localDoc.fileName,
-          mimeType: localDoc.mimeType,
-          uploadedAt: Date.now(),
-          uploadedByUserId: currentUser?.id ?? 'unknown',
-          uploadedByUserName: currentUser?.name ?? 'Unknown',
+        const result = await DocumentPicker.getDocumentAsync({
+          type: ['application/pdf', 'image/*'],
+          copyToCacheDirectory: true,
         });
-        AppAlert.alert('Uploaded', `${docTitle} has been saved and will sync to other devices.`);
-      } catch {
-        AppAlert.alert('Saved locally', `${docTitle} was saved on this device but could not be synced. It will retry on next sync.`);
-      }
-    } catch {
-      AppAlert.alert('Error', `Failed to upload ${docTitle}.`);
-    } finally {
-      setIsUploading(false);
-    }
-  }, [currentUser]);
 
-  const translateY = useRef(new Animated.Value(420)).current;
+        if (result.canceled || !result.assets || result.assets.length === 0) return;
+
+        const pickedFile = result.assets[0];
+        if (!pickedFile.uri || !pickedFile.name) {
+          AppAlert.alert('Error', 'Could not read the selected file.');
+          return;
+        }
+
+        if (pickedFile.size && pickedFile.size > 5 * 1024 * 1024) {
+          AppAlert.alert(
+            'File too large',
+            `The selected file is ${(pickedFile.size / (1024 * 1024)).toFixed(1)} MB. Please choose a file under 5 MB to ensure reliable sync.`,
+          );
+          return;
+        }
+
+        setIsUploading(true);
+        const mimeType = pickedFile.mimeType ?? 'application/pdf';
+        const { localDoc, base64Data } = await saveDocumentFromUri(
+          docKey,
+          pickedFile.uri,
+          pickedFile.name,
+          mimeType,
+        );
+
+        try {
+          await pushDocumentToRealtimeDb(docKey, {
+            data: base64Data,
+            fileName: localDoc.fileName,
+            mimeType: localDoc.mimeType,
+            uploadedAt: Date.now(),
+            uploadedByUserId: currentUser?.id ?? 'unknown',
+            uploadedByUserName: currentUser?.name ?? 'Unknown',
+          });
+          AppAlert.alert('Uploaded', `${docTitle} has been saved and will sync to other devices.`);
+        } catch {
+          AppAlert.alert(
+            'Saved locally',
+            `${docTitle} was saved on this device but could not be synced. It will retry on next sync.`,
+          );
+        }
+      } catch {
+        AppAlert.alert('Error', `Failed to upload ${docTitle}.`);
+      } finally {
+        setIsUploading(false);
+      }
+    },
+    [currentUser],
+  );
+
+  const translateY = useRef(new Animated.Value(480)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
 
   const panResponder = useRef(
@@ -355,30 +440,35 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
       onPanResponderRelease: (_, gestureState) => {
         if (gestureState.dy > 120 || gestureState.vy > 1.5) {
           Animated.parallel([
-            Animated.timing(translateY, { toValue: 420, duration: 200, useNativeDriver: true }),
+            Animated.timing(translateY, { toValue: 480, duration: 200, useNativeDriver: true }),
             Animated.timing(overlayOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
           ]).start(() => onClose());
         } else {
-          Animated.spring(translateY, { toValue: 0, useNativeDriver: true, tension: 120, friction: 14 }).start();
+          Animated.spring(translateY, {
+            toValue: 0,
+            useNativeDriver: true,
+            tension: 120,
+            friction: 14,
+          }).start();
         }
       },
-    })
+    }),
   ).current;
 
   useEffect(() => {
     if (visible) {
       setRendered(true);
-      translateY.setValue(420);
+      translateY.setValue(480);
       overlayOpacity.setValue(0);
       Animated.parallel([
         Animated.spring(translateY, { toValue: 0, useNativeDriver: true, tension: 65, friction: 11 }),
-        Animated.timing(overlayOpacity, { toValue: 1, duration: 280, useNativeDriver: true }),
+        Animated.timing(overlayOpacity, { toValue: 1, duration: 260, useNativeDriver: true }),
       ]).start();
       return;
     }
 
     Animated.parallel([
-      Animated.timing(translateY, { toValue: 420, duration: 200, useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: 480, duration: 200, useNativeDriver: true }),
       Animated.timing(overlayOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
     ]).start(() => {
       setRendered(false);
@@ -391,32 +481,66 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
     });
   }, [overlayOpacity, translateY, visible]);
 
-  const healthRows = useMemo<SpecRow[]>(() => HEALTH_EDITABLE_CONFIG.map((item) => ({ key: item.key, label: item.label, value: carSpec[item.key], editable: true })), [carSpec]);
-  const onRoadRows = useMemo<SpecRow[]>(() => ON_ROAD_EDITABLE_CONFIG.map((item) => ({ key: item.key, label: item.label, value: carSpec[item.key], editable: true })), [carSpec]);
-  const identityRows = useMemo<SpecRow[]>(() => [
-      { key: 'purchasedOn', label: 'We Purchased on', value: carSpec.purchasedOn, editable: false },
-      { key: 'registrationNumber', label: 'Registration No', value: carSpec.registrationNumber, editable: false, canCopy: true },
+  const healthRows = useMemo<SpecRow[]>(
+    () =>
+      HEALTH_EDITABLE_CONFIG.map((item) => ({
+        key: item.key,
+        label: item.label,
+        value: carSpec[item.key],
+        editable: true,
+      })),
+    [carSpec],
+  );
+  const onRoadRows = useMemo<SpecRow[]>(
+    () =>
+      ON_ROAD_EDITABLE_CONFIG.map((item) => ({
+        key: item.key,
+        label: item.label,
+        value: carSpec[item.key],
+        editable: true,
+      })),
+    [carSpec],
+  );
+  const identityRows = useMemo<SpecRow[]>(
+    () => [
+      { key: 'purchasedOn', label: 'Purchased On', value: carSpec.purchasedOn, editable: false },
+      { key: 'registrationDate', label: 'Reg Date', value: carSpec.registrationDate, editable: false },
       { key: 'chassisNumber', label: 'Chassis No', value: carSpec.chassisNumber, editable: false, canCopy: true },
       { key: 'engineNumber', label: 'Engine No', value: carSpec.engineNumber, editable: false, canCopy: true },
-      { key: 'registrationDate', label: 'Reg Date', value: carSpec.registrationDate, editable: false },
-      { key: 'manufacturingYear', label: 'Manufacturing Yr', value: carSpec.manufacturingYear, editable: false },
-      { key: 'model', label: 'Model', value: carSpec.model, editable: false },
-      { key: 'variant', label: 'Variant', value: carSpec.variant, editable: false },
+      { key: 'manufacturingYear', label: 'Manufactured', value: carSpec.manufacturingYear, editable: false },
+      { key: 'registrationYear', label: 'Registered', value: carSpec.registrationYear, editable: false },
+      { key: 'initialOdometer', label: 'Initial Odo', value: `${carSpec.initialOdometer} km`, editable: false },
       { key: 'carColor', label: 'Colour', value: carSpec.carColor, editable: false },
-      { key: 'fuelType', label: 'Fuel Type', value: carSpec.fuelType, editable: false },
-      { key: 'registrationYear', label: 'Registration Yr', value: carSpec.registrationYear, editable: false },
-      { key: 'initialOdometer', label: 'Initial Odometer', value: `${carSpec.initialOdometer} km`, editable: false },
-  ], [carSpec]);
+    ],
+    [carSpec],
+  );
+
+  // Quick summary counts for the Health tab
+  const healthSummary = useMemo(() => {
+    let ok = 0;
+    let soon = 0;
+    let overdue = 0;
+    for (const item of HEALTH_EDITABLE_CONFIG) {
+      const status =
+        item.key === 'lastWheelAlignmentOn'
+          ? getWheelAlignmentStatus(carSpec.lastWheelAlignmentOdometer, lastOdometer)
+          : getTrafficLightStatus(carSpec[item.key], item.key, false);
+      if (!status) continue;
+      if (status.color === 'red') overdue += 1;
+      else if (status.color === 'orange' || status.color === 'yellow') soon += 1;
+      else ok += 1;
+    }
+    return { ok, soon, overdue };
+  }, [carSpec, lastOdometer]);
 
   const activeRows = activeTab === 'health' ? healthRows : activeTab === 'on_road' ? onRoadRows : identityRows;
-  const selectedGalleryCard = useMemo(() => LEGAL_GALLERY_ITEMS.find((item) => item.key === selectedGalleryItem) ?? null, [selectedGalleryItem]);
+  const selectedGalleryCard = useMemo(
+    () => LEGAL_GALLERY_ITEMS.find((item) => item.key === selectedGalleryItem) ?? null,
+    [selectedGalleryItem],
+  );
   const editableRows = useMemo(() => activeRows.filter((row) => row.editable), [activeRows]);
-  const nonEditableRows = useMemo(() => activeRows.filter((row) => !row.editable), [activeRows]);
-  const nonEditableGridRows = useMemo(() => {
-    const pairs: SpecRow[][] = [];
-    for (let index = 0; index < nonEditableRows.length; index += 2) pairs.push(nonEditableRows.slice(index, index + 2));
-    return pairs;
-  }, [nonEditableRows]);
+  const identityPairs = useMemo(() => pairItems(identityRows), [identityRows]);
+  const galleryPairs = useMemo(() => pairItems(LEGAL_GALLERY_ITEMS), []);
 
   const fastagData = useMemo(() => {
     let totalRecharges = 0;
@@ -425,25 +549,20 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
     for (const entry of entries) {
       if (entry.type !== 'expense' || typeof entry.cost !== 'number') continue;
       const titleLower = (entry.expenseTitle ?? '').toLowerCase();
-      const isFastagRecharge = (titleLower.includes('fastag') || titleLower.includes('fast tag')) && titleLower.includes('recharge');
+      const isFastagRecharge =
+        (titleLower.includes('fastag') || titleLower.includes('fast tag')) &&
+        titleLower.includes('recharge');
 
-      if (isFastagRecharge) {
-        totalRecharges += entry.cost;
-      }
-      if (entry.expenseCategory === 'fasttag_toll_paid') {
-        totalTolls += entry.cost;
-      }
+      if (isFastagRecharge) totalRecharges += entry.cost;
+      if (entry.expenseCategory === 'fasttag_toll_paid') totalTolls += entry.cost;
     }
-    // Annual Pass purchases are paid from separate money, not the FASTag
-    // wallet, so they do not affect the balance.
     return { balance: totalRecharges - totalTolls };
   }, [entries]);
 
-  // Latest NHAI Annual Pass with its crossing usage. Deductions link to their
-  // pass via annualPassId; unlinked deductions count toward the pass that was
-  // active on the crossing date (purchased on/before it).
   const annualPassData = useMemo(() => {
-    const purchases = entries.filter((entry) => entry.type === 'expense' && entry.expenseCategory === 'annual_pass_purchase');
+    const purchases = entries.filter(
+      (entry) => entry.type === 'expense' && entry.expenseCategory === 'annual_pass_purchase',
+    );
     if (purchases.length === 0) return null;
 
     const currentPass = [...purchases].sort((a, b) => a.createdAt - b.createdAt)[purchases.length - 1];
@@ -451,7 +570,10 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
     let used = 0;
     for (const entry of entries) {
       if (entry.type !== 'expense' || entry.expenseCategory !== 'annual_pass_deduction') continue;
-      const crossings = typeof entry.annualPassCrossings === 'number' && entry.annualPassCrossings > 0 ? entry.annualPassCrossings : 1;
+      const crossings =
+        typeof entry.annualPassCrossings === 'number' && entry.annualPassCrossings > 0
+          ? entry.annualPassCrossings
+          : 1;
       if (entry.annualPassId) {
         if (entry.annualPassId === currentPass.id) used += crossings;
       } else if (entry.createdAt >= currentPass.createdAt) {
@@ -459,7 +581,10 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
       }
     }
 
-    const max = typeof currentPass.annualPassMaxTrips === 'number' && currentPass.annualPassMaxTrips > 0 ? currentPass.annualPassMaxTrips : 200;
+    const max =
+      typeof currentPass.annualPassMaxTrips === 'number' && currentPass.annualPassMaxTrips > 0
+        ? currentPass.annualPassMaxTrips
+        : 200;
     const expiryDay = currentPass.annualPassExpiryDate ? dayjs(currentPass.annualPassExpiryDate) : null;
     const expired = expiryDay ? expiryDay.isBefore(dayjs(), 'day') : false;
     const exhausted = used >= max;
@@ -467,6 +592,8 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
     return {
       used,
       max,
+      remaining: Math.max(0, max - used),
+      progress: Math.min(100, (used / max) * 100),
       expired,
       exhausted,
       alert: expired || exhausted,
@@ -475,7 +602,10 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
   }, [entries]);
 
   const beginEdit = (field: CarSpecEditableFieldKey) => {
-    if (activeField === field) { cancelEdit(); return; }
+    if (activeField === field) {
+      cancelEdit();
+      return;
+    }
     setActiveField(field);
     setDraftDate(parseExistingDate(carSpec[field]));
     setDraftCost('');
@@ -493,18 +623,27 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
   const saveEdit = () => {
     if (!activeField) return;
     const nextValue = dayjs(draftDate).format(INDIA_DATE_FORMAT);
-    const config = [...HEALTH_EDITABLE_CONFIG, ...ON_ROAD_EDITABLE_CONFIG].find((item) => item.key === activeField);
+    const config = [...HEALTH_EDITABLE_CONFIG, ...ON_ROAD_EDITABLE_CONFIG].find(
+      (item) => item.key === activeField,
+    );
     if (!config) return;
 
-    if (carSpec[activeField] === nextValue) { cancelEdit(); return; }
+    if (carSpec[activeField] === nextValue) {
+      cancelEdit();
+      return;
+    }
 
     const parsedCost = draftCost.trim() ? Number(draftCost) : NaN;
     const parsedOdometer = Number(draftOdometer);
 
-    if (Number.isNaN(parsedCost) || parsedCost < 0) { AppAlert.alert('Invalid cost', 'Cost must be provided for spec update entries.'); return; }
-    if (!Number.isFinite(parsedOdometer) || parsedOdometer <= 0) { AppAlert.alert('Invalid odometer', 'Enter a valid odometer reading.'); return; }
-    // Spec updates may be backdated to any past date, so the odometer snapshot
-    // can be any historical reading (same rules as history entries).
+    if (Number.isNaN(parsedCost) || parsedCost < 0) {
+      AppAlert.alert('Invalid cost', 'Cost must be provided for spec update entries.');
+      return;
+    }
+    if (!Number.isFinite(parsedOdometer) || parsedOdometer <= 0) {
+      AppAlert.alert('Invalid odometer', 'Enter a valid odometer reading.');
+      return;
+    }
 
     onSaveFieldEdit({
       field: activeField,
@@ -520,7 +659,10 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
   };
 
   const handleDatePickerChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
-    if (event.type === 'dismissed') { setShowDatePicker(false); return; }
+    if (event.type === 'dismissed') {
+      setShowDatePicker(false);
+      return;
+    }
     if (selectedDate) setDraftDate(selectedDate);
     if (Platform.OS !== 'ios') setShowDatePicker(false);
   };
@@ -540,7 +682,7 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
 
   return (
     <Modal transparent statusBarTranslucent animationType="none" visible={rendered} onRequestClose={onClose}>
-      <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}> 
+      <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
 
@@ -548,121 +690,324 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
         <Animated.View
           style={[
             styles.sheet,
-            { backgroundColor: colors.backgroundSecondary, transform: [{ translateY }] },
-          ]}>
+            { backgroundColor: colors.background, transform: [{ translateY }] },
+          ]}
+        >
+          {/* Animated liquid orbs + subtle top wash clipped cleanly inside sheet */}
+          <View pointerEvents="none" style={styles.sheetBgClip}>
+            <LiquidOrbsBackground primaryColor={tabAccent} />
+            <LinearGradient
+              colors={[`${tabAccent}${isDark ? '24' : '1A'}`, 'transparent']}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.sheetTopWash}
+            />
+          </View>
+
           <View {...panResponder.panHandlers}>
             <View style={styles.handleWrap}>
-              <View style={[styles.handle, { backgroundColor: isDark ? '#404040' : '#D4D4D8' }]} />
+              <View style={[styles.handle, { backgroundColor: isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.16)' }]} />
             </View>
 
             <View style={styles.headerRow}>
-              <Text style={[styles.title, { color: colors.textPrimary }]}>CAR SPECS</Text>
-              <Pressable onPress={onClose} style={[styles.iconBtn, { backgroundColor: secondarySurfaceColor }]}>
-                <MaterialIcons name="close" size={20} color={colors.textPrimary} />
+              <View style={styles.headerLeft}>
+                <View style={styles.eyebrowRow}>
+                  <Text style={[styles.eyebrow, { color: tabAccent }]}>CAR SPECS</Text>
+                  <View style={[styles.regPill, { backgroundColor: secondarySurfaceColor, borderColor: colors.border }]}>
+                    <Text style={[styles.regPillText, { color: colors.textSecondary }]}>
+                      {carSpec.registrationNumber}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[styles.title, { color: colors.textPrimary }]} numberOfLines={1}>
+                  {carSpec.model}
+                </Text>
+              </View>
+
+              <Pressable
+                onPress={onClose}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.iconBtn,
+                  { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <MaterialIcons name="close" size={18} color={colors.textPrimary} />
               </Pressable>
             </View>
           </View>
 
-          <KeyboardAwareScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.contentWrap} keyboardShouldPersistTaps="handled" enableOnAndroid={true}>
-            
-            {/* Segmented Control Tabs */}
-            <View style={[styles.tabRow, { backgroundColor: shellSurfaceColor }]}>
-              {([{ key: 'health', label: 'Car Health' }, { key: 'on_road', label: 'On Road' }, { key: 'identity', label: 'Car Identity' }] as const).map((tab) => {
-                const active = activeTab === tab.key;
-                return (
-                  <Pressable
-                    key={tab.key}
-                    onPress={() => { setActiveTab(tab.key); setActiveField(null); setShowDatePicker(false); }}
+          {/* Segmented Tabs with Icons */}
+          <View style={[styles.tabRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {TAB_CONFIG.map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => {
+                    setActiveTab(tab.key);
+                    setActiveField(null);
+                    setShowDatePicker(false);
+                  }}
+                  style={[
+                    styles.tabButton,
+                    active && { backgroundColor: `${tab.accent}1A`, borderColor: `${tab.accent}55` },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={tab.icon}
+                    size={16}
+                    color={active ? tab.accent : colors.textSecondary}
+                  />
+                  <Text
                     style={[
-                      styles.tabButton,
-                      active && styles.tabButtonActive,
-                      { backgroundColor: active ? colors.textPrimary : 'transparent' }
-                    ]}>
-                    <Text style={[styles.tabButtonText, { color: active ? colors.invertedText : colors.textPrimary }]}>
-                      {tab.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {/* Editable Fields rendered via dynamic Grid container */}
-            <View style={isGridTab ? styles.gridContainer : styles.listContainer}>
-              {editableRows.map((row) => {
-                const isActive = row.editable && row.key === activeField;
-                const isWheelAlignment = row.key === 'lastWheelAlignmentOn';
-                const status = row.editable
-                  ? isWheelAlignment
-                    ? getWheelAlignmentStatus(carSpec.lastWheelAlignmentOdometer, lastOdometer)
-                    : getTrafficLightStatus(row.value, row.key as CarSpecEditableFieldKey, activeTab === 'on_road')
-                  : null;
-                const viewKey = row.editable && activeTab === 'on_road' ? getGalleryKeyForSpecField(row.key as CarSpecEditableFieldKey) : null;
-                const isCompact = isGridTab && !isActive;
-
-                return (
-                  <View 
-                    key={row.key} 
-                    style={[
-                      styles.rowCard, 
-                      { backgroundColor: colors.card, borderColor: isActive ? colors.textPrimary : 'transparent', borderWidth: isActive ? 1 : 0 },
-                      isGridTab ? (isActive ? styles.gridCardFull : styles.gridCardHalf) : styles.gridCardFull
+                      styles.tabButtonText,
+                      { color: active ? tab.accent : colors.textSecondary },
                     ]}
                   >
-                    {/* The new structured compact header */}
-                    <View style={isCompact ? styles.compactHeaderRow : styles.rowTop}>
-                      <Text style={[styles.rowLabel, { color: colors.textSecondary }, isCompact && { flex: 1, marginRight: 8 }]} numberOfLines={1}>
-                        {row.label}
-                      </Text>
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
 
-                      {row.editable ? (
+          <KeyboardAwareScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.contentWrap}
+            keyboardShouldPersistTaps="handled"
+            enableOnAndroid
+          >
+            {/* ── Health Overview Strip ── */}
+            {activeTab === 'health' && (
+              <View style={styles.healthSummaryRow}>
+                <View style={[styles.summaryPill, { backgroundColor: 'rgba(16, 185, 129, 0.12)', borderColor: 'rgba(16, 185, 129, 0.28)' }]}>
+                  <View style={[styles.summaryDot, { backgroundColor: '#10B981' }]} />
+                  <Text style={[styles.summaryText, { color: '#10B981' }]}>{healthSummary.ok} OK</Text>
+                </View>
+                <View style={[styles.summaryPill, { backgroundColor: 'rgba(245, 158, 11, 0.12)', borderColor: 'rgba(245, 158, 11, 0.28)' }]}>
+                  <View style={[styles.summaryDot, { backgroundColor: '#F59E0B' }]} />
+                  <Text style={[styles.summaryText, { color: '#F59E0B' }]}>{healthSummary.soon} Soon</Text>
+                </View>
+                <View style={[styles.summaryPill, { backgroundColor: 'rgba(239, 68, 68, 0.12)', borderColor: 'rgba(239, 68, 68, 0.28)' }]}>
+                  <View style={[styles.summaryDot, { backgroundColor: '#EF4444' }]} />
+                  <Text style={[styles.summaryText, { color: '#EF4444' }]}>{healthSummary.overdue} Overdue</Text>
+                </View>
+              </View>
+            )}
+
+            {/* ── On Road FASTag & Annual Pass Smart Card (Top Spotlight) ── */}
+            {activeTab === 'on_road' && (
+              <LinearGradient
+                colors={['#0F172A', '#1E293B']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.fastagSmartCard}
+              >
+                <View style={styles.fastagCardTop}>
+                  <View style={styles.fastagLogoBlock}>
+                    <Image source={fastagLogo} style={styles.fastagLogoImage} />
+                  </View>
+                  <View style={styles.contactlessBadge}>
+                    <MaterialCommunityIcons name="contactless-payment" size={20} color="#FFFFFF" />
+                  </View>
+                </View>
+
+                <View style={styles.fastagCardBottom}>
+                  <View>
+                    <Text style={styles.fastagLabel}>WALLET BALANCE</Text>
+                    <Text
+                      style={[
+                        styles.fastagAmount,
+                        { color: fastagData.balance > 100 ? '#FFFFFF' : '#FCA5A5' },
+                      ]}
+                    >
+                      ₹ {fastagData.balance.toLocaleString('en-IN')}
+                    </Text>
+                  </View>
+                  <MaterialCommunityIcons
+                    name="car-connected"
+                    size={62}
+                    color="#FFFFFF"
+                    style={styles.fastagWatermark}
+                  />
+                </View>
+
+                {annualPassData && (
+                  <View style={styles.fastagPassSection}>
+                    <View style={styles.fastagPassRow}>
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <View style={styles.passTitleRow}>
+                          <Text style={styles.fastagLabel}>NHAI ANNUAL PASS</Text>
+                          <View
+                            style={[
+                              styles.passStatusChip,
+                              {
+                                backgroundColor: annualPassData.alert
+                                  ? 'rgba(239,68,68,0.22)'
+                                  : 'rgba(16,185,129,0.22)',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.passStatusChipText,
+                                { color: annualPassData.alert ? '#FCA5A5' : '#6EE7B7' },
+                              ]}
+                            >
+                              {annualPassData.expired
+                                ? 'EXPIRED'
+                                : annualPassData.exhausted
+                                  ? 'USED UP'
+                                  : `${annualPassData.remaining} LEFT`}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.passMetaRow}>
+                          <Text style={[styles.fastagPassCount, annualPassData.alert && styles.fastagPassAlert]}>
+                            {annualPassData.used}
+                            <Text style={styles.fastagPassMax}>/{annualPassData.max}</Text>
+                          </Text>
+                          <Text
+                            style={[styles.fastagPassExpiry, annualPassData.alert && styles.fastagPassAlert]}
+                            numberOfLines={1}
+                          >
+                            {annualPassData.expired ? 'Expired ' : 'Valid till '}
+                            {annualPassData.expiryLabel}
+                          </Text>
+                        </View>
+
+                        <View style={styles.passBarTrack}>
+                          <View
+                            style={[
+                              styles.passBarFill,
+                              {
+                                width: `${annualPassData.progress}%`,
+                                backgroundColor: annualPassData.alert ? '#F87171' : '#34D399',
+                              },
+                            ]}
+                          />
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                )}
+              </LinearGradient>
+            )}
+
+            {/* ── Editable Spec Cards (2-column pairs, full width when editing) ── */}
+            {isGridTab && (
+              <View style={styles.gridWrap}>
+                {editableRows.map((row) => {
+                  const isActive = row.key === activeField;
+                  const isWheelAlignment = row.key === 'lastWheelAlignmentOn';
+                  const status = isWheelAlignment
+                    ? getWheelAlignmentStatus(carSpec.lastWheelAlignmentOdometer, lastOdometer)
+                    : getTrafficLightStatus(row.value, row.key as CarSpecEditableFieldKey, activeTab === 'on_road');
+                  const viewKey = activeTab === 'on_road' ? getGalleryKeyForSpecField(row.key as CarSpecEditableFieldKey) : null;
+                  const fieldIcon = FIELD_ICONS[row.key as CarSpecEditableFieldKey] ?? 'calendar';
+                  const statusAccent = status?.hex ?? tabAccent;
+
+                  return (
+                    <View
+                      key={row.key}
+                      style={[
+                        styles.rowCard,
+                        {
+                          backgroundColor: colors.card,
+                          borderColor: isActive
+                            ? tabAccent
+                            : status
+                              ? `${status.hex}33`
+                              : colors.border,
+                        },
+                        isActive ? styles.gridCardFull : styles.gridCardHalf,
+                      ]}
+                    >
+                      <View style={styles.compactHeaderRow}>
+                        <View
+                          style={[
+                            styles.fieldIconBadge,
+                            { backgroundColor: `${statusAccent}1A` },
+                          ]}
+                        >
+                          <MaterialCommunityIcons name={fieldIcon} size={15} color={statusAccent} />
+                        </View>
+
                         <View style={styles.compactActionsRow}>
-                          {viewKey ? (
+                          {viewKey && (
                             <Pressable
                               onPress={() => {
                                 const galleryItem = LEGAL_GALLERY_ITEMS.find((g) => g.key === viewKey);
                                 void openDocument(viewKey as CarDocumentKey, galleryItem?.title ?? viewKey);
                               }}
-                              style={[styles.actionIconBtn, isCompact && { width: 32, height: 32 }, { backgroundColor: secondarySurfaceColor }]}>
-                              <MaterialIcons name="image" size={isCompact ? 16 : 18} color={colors.textPrimary} />
+                              style={[styles.actionIconBtn, { backgroundColor: secondarySurfaceColor }]}
+                            >
+                              <MaterialIcons name="image" size={14} color={colors.textPrimary} />
                             </Pressable>
-                          ) : null}
+                          )}
                           <Pressable
                             onPress={() => beginEdit(row.key as CarSpecEditableFieldKey)}
-                            style={[styles.actionIconBtn, isCompact && { width: 32, height: 32 }, { backgroundColor: isActive ? colors.textPrimary : secondarySurfaceColor }]}>
-                            <MaterialIcons name={isActive ? 'expand-less' : 'edit'} size={isCompact ? 16 : 18} color={isActive ? colors.invertedText : colors.textPrimary} />
+                            style={[
+                              styles.actionIconBtn,
+                              { backgroundColor: isActive ? tabAccent : secondarySurfaceColor },
+                            ]}
+                          >
+                            <MaterialIcons
+                              name={isActive ? 'close' : 'edit'}
+                              size={14}
+                              color={isActive ? '#FFFFFF' : colors.textPrimary}
+                            />
                           </Pressable>
                         </View>
-                      ) : null}
-                    </View>
+                      </View>
 
-                    {/* Data Display */}
-                    <View style={isCompact ? styles.compactDataRow : styles.valueRow}>
-                      <Text style={[styles.rowValue, isCompact && { fontSize: 16 }, { color: colors.textPrimary }]}>{row.value}</Text>
-                      {status ? (
-                        <View style={[styles.statusPill, isCompact && { paddingHorizontal: 8, paddingVertical: 4 }, { backgroundColor: status.rgba }]}>
-                           <Text style={[styles.statusPillText, isCompact && { fontSize: 10 }, { color: status.hex }]} numberOfLines={1}>
-                             {status.text}
-                           </Text>
-                        </View>
-                      ) : null}
-                    </View>
+                      <View style={styles.cardBody}>
+                        <Text style={[styles.rowLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+                          {row.label}
+                        </Text>
+                        <Text style={[styles.rowValue, { color: colors.textPrimary }]} numberOfLines={1}>
+                          {row.value}
+                        </Text>
+                        {status && (
+                          <View style={[styles.statusPill, { backgroundColor: status.rgba }]}>
+                            <View style={[styles.statusDot, { backgroundColor: status.hex }]} />
+                            <Text style={[styles.statusPillText, { color: status.hex }]} numberOfLines={1}>
+                              {status.text}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
 
-                    {/* Form expansion */}
-                    {isActive ? (
-                      <View style={styles.inlineEditor}>
-                        <View style={[styles.editCard, { backgroundColor: secondarySurfaceColor }]}>
-                          <View style={[styles.editorBadgeRow, { backgroundColor: colors.background }]}>
-                            <Text style={[styles.editorBadgeText, { color: colors.textPrimary }]}>SPEC UPDATE ENTRY</Text>
-                            <Text style={[styles.editorHintText, { color: colors.textSecondary }]}>Backdated entries allowed · Current odometer {lastOdometer} km</Text>
+                      {/* Inline Editor */}
+                      {isActive && (
+                        <View style={[styles.editCard, { backgroundColor: secondarySurfaceColor, borderColor: colors.border }]}>
+                          <View style={[styles.editorBadgeRow, { backgroundColor: `${tabAccent}14` }]}>
+                            <MaterialIcons name="history" size={13} color={tabAccent} />
+                            <Text style={[styles.editorHintText, { color: tabAccent }]} numberOfLines={1}>
+                              Backdated allowed · Current {lastOdometer} km
+                            </Text>
                           </View>
 
-                          <Pressable style={[styles.dateSelect, { backgroundColor: colors.background }]} onPress={() => setShowDatePicker((prev) => !prev)}>
-                            <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>Date</Text>
-                            <Text style={[styles.dateValue, { color: colors.textPrimary }]}>{dayjs(draftDate).format(INDIA_DATE_FORMAT)}</Text>
+                          <Pressable
+                            style={[styles.dateSelect, { backgroundColor: colors.card, borderColor: colors.border }]}
+                            onPress={() => setShowDatePicker((prev) => !prev)}
+                          >
+                            <View style={[styles.fieldIconBadge, { backgroundColor: `${tabAccent}1A` }]}>
+                              <MaterialIcons name="calendar-today" size={14} color={tabAccent} />
+                            </View>
+                            <View style={{ flex: 1, gap: 1 }}>
+                              <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>DATE</Text>
+                              <Text style={[styles.dateValue, { color: colors.textPrimary }]}>
+                                {dayjs(draftDate).format(INDIA_DATE_FORMAT)}
+                              </Text>
+                            </View>
+                            <MaterialIcons name="chevron-right" size={18} color={colors.textSecondary} />
                           </Pressable>
 
-                          {showDatePicker ? (
-                            <View style={[styles.customDatePicker, { backgroundColor: colors.background }]}>
+                          {showDatePicker && (
+                            <View style={[styles.customDatePicker, { backgroundColor: colors.card }]}>
                               <DateTimePicker
                                 mode="date"
                                 value={draftDate}
@@ -674,143 +1019,213 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
                                 textColor={Platform.OS === 'ios' ? colors.textPrimary : undefined}
                                 themeVariant={isDark ? 'dark' : 'light'}
                               />
-                              {Platform.OS === 'ios' ? (
-                                <Pressable onPress={() => setShowDatePicker(false)} style={[styles.datePickerDoneBtn, { backgroundColor: secondarySurfaceColor }]}>
+                              {Platform.OS === 'ios' && (
+                                <Pressable
+                                  onPress={() => setShowDatePicker(false)}
+                                  style={[styles.datePickerDoneBtn, { backgroundColor: secondarySurfaceColor }]}
+                                >
                                   <Text style={[styles.datePickerDoneText, { color: colors.textPrimary }]}>Done</Text>
                                 </Pressable>
-                              ) : null}
+                              )}
                             </View>
-                          ) : null}
+                          )}
 
-                          <View style={{ marginTop: 6 }}>
-                            <OdometerDigitInput label="Odometer Snapshot (km)" value={draftOdometer} onChangeText={setDraftOdometer} />
-                          </View>
+                          <OdometerDigitInput
+                            label="Odometer Snapshot (km)"
+                            value={draftOdometer}
+                            onChangeText={setDraftOdometer}
+                          />
 
-                          <AppTextField label="Cost (₹)" value={draftCost} onChangeText={setDraftCost} keyboardType="decimal-pad" placeholder="e.g. 1200" />
+                          <AppTextField
+                            label="Cost (₹)"
+                            value={draftCost}
+                            onChangeText={setDraftCost}
+                            keyboardType="decimal-pad"
+                            placeholder="e.g. 1200"
+                          />
 
-                          {viewKey ? (
+                          {viewKey && (
                             <Pressable
                               onPress={() => void pickAndUploadDocument(viewKey as CarDocumentKey, row.label)}
                               disabled={isUploading}
-                              style={({ pressed }) => [styles.attachDocBtn, { backgroundColor: colors.background, opacity: pressed || isUploading ? 0.6 : 1 }]}>
-                              {isUploading ? <ActivityIndicator size={16} color={colors.textPrimary} /> : <MaterialIcons name="cloud-upload" size={18} color={colors.textPrimary} />}
-                              <Text style={[styles.attachDocBtnText, { color: colors.textPrimary }]}>{isUploading ? 'UPLOADING…' : `ATTACH ${row.label.toUpperCase()} DOCUMENT`}</Text>
+                              style={({ pressed }) => [
+                                styles.attachDocBtn,
+                                {
+                                  backgroundColor: colors.card,
+                                  borderColor: colors.border,
+                                  opacity: pressed || isUploading ? 0.65 : 1,
+                                },
+                              ]}
+                            >
+                              {isUploading ? (
+                                <ActivityIndicator size={15} color={tabAccent} />
+                              ) : (
+                                <MaterialIcons name="cloud-upload" size={16} color={tabAccent} />
+                              )}
+                              <Text style={[styles.attachDocBtnText, { color: colors.textPrimary }]}>
+                                {isUploading ? 'UPLOADING…' : `ATTACH ${row.label.toUpperCase()} DOC`}
+                              </Text>
                             </Pressable>
-                          ) : null}
+                          )}
 
                           <View style={styles.editorActions}>
-                            <Pressable onPress={cancelEdit} style={({ pressed }) => [styles.pillActionBtn, { backgroundColor: colors.background, opacity: pressed ? 0.7 : 1 }]}>
-                              <MaterialIcons name="close" size={18} color={colors.textSecondary} />
+                            <Pressable
+                              onPress={cancelEdit}
+                              style={({ pressed }) => [
+                                styles.pillActionBtn,
+                                { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.72 : 1 },
+                              ]}
+                            >
                               <Text style={[styles.pillActionBtnText, { color: colors.textSecondary }]}>CANCEL</Text>
                             </Pressable>
-                            
-                            <Pressable onPress={saveEdit} style={({ pressed }) => [styles.pillActionBtn, { backgroundColor: colors.textPrimary, opacity: pressed ? 0.8 : 1 }]}>
-                              <MaterialIcons name="check" size={18} color={colors.invertedText} />
-                              <Text style={[styles.pillActionBtnText, { color: colors.invertedText }]}>SAVE</Text>
+                            <Pressable
+                              onPress={saveEdit}
+                              style={({ pressed }) => [
+                                styles.pillActionBtn,
+                                { backgroundColor: tabAccent, borderColor: tabAccent, opacity: pressed ? 0.82 : 1 },
+                              ]}
+                            >
+                              <MaterialIcons name="check" size={16} color="#FFFFFF" />
+                              <Text style={[styles.pillActionBtnText, { color: '#FFFFFF' }]}>SAVE</Text>
                             </Pressable>
                           </View>
                         </View>
-                      </View>
-                    ) : null}
-                  </View>
-                );
-              })}
-            </View>
-
-            {nonEditableRows.length > 0 ? (
-              <View style={[styles.nonEditablePanel, { backgroundColor: colors.card }]}>
-                <Text style={[styles.nonEditableTitle, { color: colors.textPrimary }]}>
-                  {activeTab === 'health' ? 'Health Snapshot' : activeTab === 'on_road' ? 'On Road Snapshot' : 'Car Identity Snapshot'}
-                </Text>
-                {nonEditableGridRows.map((pair, rowIndex) => (
-                  <View key={`grid-${rowIndex}`} style={styles.nonEditableGridRow}>
-                    {pair.map((row, cellIndex) => (
-                      <View key={row.key} style={[styles.nonEditableCell, { backgroundColor: secondarySurfaceColor }, cellIndex === 0 ? { marginRight: 4 } : { marginLeft: 4 }]}>
-                        <View style={styles.staticCellHead}>
-                          <Text style={[styles.rowLabel, { color: colors.textSecondary }]}>{row.label}</Text>
-                          {row.canCopy ? (
-                            <Pressable onPress={() => void copyValue(row.label, row.value)} style={styles.copyIconBtn}>
-                              <MaterialIcons name="content-copy" size={16} color={colors.textPrimary} />
-                            </Pressable>
-                          ) : null}
-                        </View>
-                        <Text style={[styles.rowValue, { color: colors.textPrimary }]}>{row.value}</Text>
-                      </View>
-                    ))}
-                    {pair.length === 1 ? <View style={styles.nonEditableCellSpacer} /> : null}
-                  </View>
-                ))}
+                      )}
+                    </View>
+                  );
+                })}
               </View>
-            ) : null}
+            )}
 
-            {activeTab === 'health' ? <TyreHealthSection currentOdometer={lastOdometer} /> : null}
+            {/* ── Tyre Health Section (Health Tab) ── */}
+            {activeTab === 'health' && <TyreHealthSection currentOdometer={lastOdometer} />}
 
-            {activeTab === 'on_road' ? (
+            {/* ── Document Gallery (On Road Tab) ── */}
+            {activeTab === 'on_road' && (
+              <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <View style={styles.sectionHeader}>
+                  <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                    DOCUMENT GALLERY
+                  </Text>
+                  <Text style={[styles.sectionHint, { color: colors.textSecondary }]}>
+                    Tap to open
+                  </Text>
+                </View>
+
+                <View style={styles.pairStack}>
+                  {galleryPairs.map((pair, idx) => (
+                    <View key={`gal-${idx}`} style={styles.pairRow}>
+                      {pair.map((item) => (
+                        <Pressable
+                          key={item.key}
+                          onPress={() => void openDocument(item.key as CarDocumentKey, item.title)}
+                          style={({ pressed }) => [
+                            styles.galleryCard,
+                            {
+                              backgroundColor: secondarySurfaceColor,
+                              borderColor: `${item.accent}26`,
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <View style={styles.galleryCardTop}>
+                            <View style={[styles.galleryIconWrap, { backgroundColor: `${item.accent}1E` }]}>
+                              <MaterialIcons name={item.icon} size={18} color={item.accent} />
+                            </View>
+                            <MaterialIcons name="open-in-new" size={14} color={colors.textSecondary} />
+                          </View>
+                          <Text style={[styles.galleryTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                            {item.title}
+                          </Text>
+                          <Text style={[styles.gallerySubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {item.subtitle}
+                          </Text>
+                        </Pressable>
+                      ))}
+                      {pair.length === 1 && <View style={styles.pairSpacer} />}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {/* ── Identity Hero & Specs Grid (Identity Tab) ── */}
+            {activeTab === 'identity' && (
               <>
-                {/* ── NEW SMART CARD FASTag UI ── */}
-                <View style={styles.fastagSmartCard}>
-                  <View style={styles.fastagCardTop}>
-                     <View style={styles.fastagLogoBlock}>
-                        <Image source={fastagLogo} style={styles.fastagLogoImage} />
-                     </View>
-                     <MaterialCommunityIcons name="contactless-payment" size={26} color="#FFFFFF" style={{ opacity: 0.9 }} />
+                <LinearGradient
+                  colors={['#312E81', '#1E1B4B']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.identityHero}
+                >
+                  <View style={styles.identityHeroTop}>
+                    <View style={styles.identityPill}>
+                      <Text style={styles.identityPillText}>{carSpec.fuelType.toUpperCase()}</Text>
+                    </View>
+                    <Pressable
+                      onPress={() => void copyValue('Registration No', carSpec.registrationNumber)}
+                      style={styles.identityCopyBtn}
+                    >
+                      <Text style={styles.identityRegText}>{carSpec.registrationNumber}</Text>
+                      <MaterialIcons name="content-copy" size={14} color="#C7D2FE" />
+                    </Pressable>
                   </View>
 
-                  <View style={styles.fastagCardBottom}>
-                     <View>
-                        <Text style={styles.fastagLabel}>CURRENT BALANCE</Text>
-                        <Text style={[styles.fastagAmount, { color: fastagData.balance > 100 ? '#FFFFFF' : '#FCA5A5' }]}>
-                           ₹ {fastagData.balance.toLocaleString('en-IN')}
-                        </Text>
-                     </View>
-                     <MaterialCommunityIcons name="car-connected" size={56} color="#FFFFFF" style={styles.fastagWatermark} />
+                  <View style={styles.identityHeroBody}>
+                    <Text style={styles.identityModel}>{carSpec.model}</Text>
+                    <Text style={styles.identityVariant}>{carSpec.variant}</Text>
                   </View>
 
-                  {annualPassData ? (
-                     <View style={styles.fastagPassSection}>
-                        <View style={styles.fastagPassRow}>
-                           <View style={{ flex: 1, gap: 2 }}>
-                              <Text style={styles.fastagLabel}>NHAI ANNUAL PASS</Text>
-                              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
-                                 <Text style={[styles.fastagPassCount, annualPassData.alert && styles.fastagPassAlert]}>
-                                    {annualPassData.used}/{annualPassData.max}
-                                 </Text>
-                                 <Text style={[styles.fastagPassExpiry, annualPassData.alert && styles.fastagPassAlert]} numberOfLines={1}>
-                                    {annualPassData.expired ? 'Expired on ' : 'Valid till '}{annualPassData.expiryLabel}
-                                 </Text>
-                              </View>
-                           </View>
-                           <MaterialCommunityIcons
-                              name={annualPassData.alert ? 'alert-circle' : 'shield-check'}
-                              size={22}
-                              color={annualPassData.alert ? '#FCA5A5' : '#34D399'}
-                           />
-                        </View>
-                     </View>
-                  ) : null}
-               </View>
-
-                <View style={[styles.galleryPanel, { backgroundColor: colors.card }]}>
-                  <View style={styles.galleryHeader}>
-                    <View style={styles.galleryCopy}>
-                      <Text style={[styles.nonEditableTitle, { color: colors.textPrimary }]}>Document Gallery</Text>
-                      <Text style={[styles.galleryHint, { color: colors.textSecondary }]}>Tap to view stored legal documents.</Text>
+                  <View style={styles.identityHeroFooter}>
+                    <View style={styles.identityMetaBadge}>
+                      <MaterialIcons name="palette" size={13} color="#C7D2FE" />
+                      <Text style={styles.identityMetaText}>{carSpec.carColor}</Text>
+                    </View>
+                    <View style={styles.identityMetaBadge}>
+                      <MaterialIcons name="calendar-today" size={12} color="#C7D2FE" />
+                      <Text style={styles.identityMetaText}>{carSpec.manufacturingYear}</Text>
                     </View>
                   </View>
-                  <View style={styles.galleryGrid}>
-                    {LEGAL_GALLERY_ITEMS.map((item) => (
-                      <Pressable key={item.key} onPress={() => void openDocument(item.key as CarDocumentKey, item.title)} style={[styles.galleryCard, { backgroundColor: secondarySurfaceColor }]}>
-                        <View style={[styles.galleryIconWrap, { backgroundColor: item.accent }]}>
-                          <MaterialIcons name={item.icon} size={18} color="#FFFFFF" />
-                        </View>
-                        <Text style={[styles.galleryTitle, { color: colors.textPrimary }]}>{item.title}</Text>
-                        <Text style={[styles.gallerySubtitle, { color: colors.textSecondary }]}>{item.subtitle}</Text>
-                      </Pressable>
+                </LinearGradient>
+
+                <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                    VEHICLE DETAILS
+                  </Text>
+                  <View style={styles.pairStack}>
+                    {identityPairs.map((pair, rowIndex) => (
+                      <View key={`id-${rowIndex}`} style={styles.pairRow}>
+                        {pair.map((row) => (
+                          <View
+                            key={row.key}
+                            style={[styles.nonEditableCell, { backgroundColor: secondarySurfaceColor }]}
+                          >
+                            <View style={styles.staticCellHead}>
+                              <Text style={[styles.rowLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+                                {row.label}
+                              </Text>
+                              {row.canCopy && (
+                                <Pressable
+                                  onPress={() => void copyValue(row.label, row.value)}
+                                  hitSlop={8}
+                                  style={styles.copyIconBtn}
+                                >
+                                  <MaterialIcons name="content-copy" size={14} color={tabAccent} />
+                                </Pressable>
+                              )}
+                            </View>
+                            <Text style={[styles.identityValue, { color: colors.textPrimary }]} numberOfLines={1} adjustsFontSizeToFit>
+                              {row.value}
+                            </Text>
+                          </View>
+                        ))}
+                        {pair.length === 1 && <View style={styles.pairSpacer} />}
+                      </View>
                     ))}
                   </View>
                 </View>
               </>
-            ) : null}
+            )}
           </KeyboardAwareScrollView>
         </Animated.View>
       </View>
@@ -824,7 +1239,7 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
                 <Text style={[styles.viewerTitle, { color: colors.textPrimary }]}>{selectedGalleryCard.title}</Text>
                 <Text style={[styles.viewerSubtitle, { color: colors.textSecondary }]}>{selectedGalleryCard.subtitle}</Text>
               </View>
-              <Pressable onPress={() => setSelectedGalleryItem(null)} style={[styles.actionIconBtn, { backgroundColor: secondarySurfaceColor }]}>
+              <Pressable onPress={() => setSelectedGalleryItem(null)} style={[styles.iconBtn, { backgroundColor: secondarySurfaceColor, borderColor: colors.border }]}>
                 <MaterialIcons name="close" size={18} color={colors.textPrimary} />
               </Pressable>
             </View>
@@ -833,7 +1248,10 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
                 <MaterialIcons name={selectedGalleryCard.icon} size={32} color="#FFFFFF" />
               </View>
               <Text style={[styles.viewerDocTitle, { color: colors.textPrimary }]}>{selectedGalleryCard.title}</Text>
-              <Pressable onPress={() => void openDocument(selectedGalleryCard.key as CarDocumentKey, selectedGalleryCard.title)} style={({ pressed }) => [styles.openPdfBtn, { backgroundColor: selectedGalleryCard.accent, opacity: pressed ? 0.8 : 1 }]}>
+              <Pressable
+                onPress={() => void openDocument(selectedGalleryCard.key as CarDocumentKey, selectedGalleryCard.title)}
+                style={({ pressed }) => [styles.openPdfBtn, { backgroundColor: selectedGalleryCard.accent, opacity: pressed ? 0.8 : 1 }]}
+              >
                 <MaterialIcons name="open-in-new" size={18} color="#FFFFFF" />
                 <Text style={styles.openPdfBtnText}>OPEN DOCUMENT</Text>
               </Pressable>
@@ -848,79 +1266,334 @@ export function CarInfoBottomSheet({ visible, carSpec, lastOdometer, onClose, on
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.58)' },
   sheetAnchor: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%', paddingHorizontal: 16, paddingBottom: 24, paddingTop: 8 },
-  handleWrap: { alignItems: 'center', paddingVertical: 10 },
-  handle: { width: 48, height: 5, borderRadius: 3 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-  title: { fontSize: 20, letterSpacing: -0.5, fontWeight: '800' },
-  iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  contentWrap: { gap: 14, paddingBottom: 20 },
-  
-  tabRow: { borderRadius: 20, padding: 6, flexDirection: 'row', gap: 4 },
-  tabButton: { flex: 1, borderRadius: 16, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
-  tabButtonActive: { shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 4 },
-  tabButtonText: { fontSize: 13, fontWeight: '800', letterSpacing: 0.2 },
-  
-  gridContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  listContainer: { flexDirection: 'column', gap: 12 },
-  gridCardHalf: { width: '48.2%' },
+  sheet: {
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    maxHeight: '90%',
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+    paddingTop: 6,
+    overflow: 'hidden',
+  },
+  sheetBgClip: {
+    ...StyleSheet.absoluteFillObject,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    overflow: 'hidden',
+  },
+  sheetTopWash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 180,
+  },
+  handleWrap: { alignItems: 'center', paddingVertical: 8 },
+  handle: { width: 42, height: 4.5, borderRadius: 3 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 14,
+  },
+  headerLeft: { flex: 1, minWidth: 0, gap: 2 },
+  eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  eyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.4, textTransform: 'uppercase' },
+  regPill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  regPillText: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 },
+  title: { fontSize: 21, letterSpacing: -0.4, fontWeight: '900' },
+  iconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  tabRow: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 5,
+    flexDirection: 'row',
+    gap: 5,
+    marginBottom: 14,
+  },
+  tabButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    paddingVertical: 10,
+  },
+  tabButtonText: { fontSize: 12.5, fontWeight: '800', letterSpacing: 0.1 },
+
+  contentWrap: { gap: 12, paddingBottom: 24 },
+
+  // Health quick summary strip
+  healthSummaryRow: { flexDirection: 'row', gap: 8 },
+  summaryPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 8,
+  },
+  summaryDot: { width: 7, height: 7, borderRadius: 4 },
+  summaryText: { fontSize: 11.5, fontWeight: '800' },
+
+  // Editable grid cards
+  gridWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  gridCardHalf: { width: '48.3%' },
   gridCardFull: { width: '100%' },
-
-  nonEditablePanel: { borderRadius: 24, padding: 20, gap: 12 },
-  galleryPanel: { borderRadius: 24, padding: 20, gap: 16 },
-  galleryHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  galleryCopy: { flex: 1, gap: 4 },
-  galleryHint: { fontSize: 12, lineHeight: 18 },
-  galleryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  galleryCard: { width: '48%', borderRadius: 20, padding: 16, gap: 8 },
-  galleryIconWrap: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  galleryTitle: { fontSize: 15, fontWeight: '800', letterSpacing: -0.3 },
-  gallerySubtitle: { fontSize: 11, lineHeight: 16 },
-  nonEditableTitle: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2, textTransform: 'uppercase' },
-  nonEditableGridRow: { flexDirection: 'row' },
-  nonEditableCell: { flex: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 12, gap: 6 },
-  staticCellHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  nonEditableCellSpacer: { flex: 1, marginLeft: 4 },
-  
-  rowCard: { borderRadius: 24, paddingHorizontal: 16, paddingVertical: 16, gap: 10, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 1 },
-  
-  // Refined Compact Layout to stop overlaps
-  compactHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  rowCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 13,
+    gap: 10,
+  },
+  compactHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  fieldIconBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   compactActionsRow: { flexDirection: 'row', gap: 6 },
-  compactDataRow: { marginTop: 4, gap: 6, alignItems: 'flex-start' },
+  actionIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardBody: { gap: 4 },
+  rowLabel: {
+    fontSize: 10,
+    letterSpacing: 0.9,
+    textTransform: 'uppercase',
+    fontWeight: '800',
+  },
+  rowValue: { fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 999,
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  statusDot: { width: 5.5, height: 5.5, borderRadius: 3 },
+  statusPillText: { fontSize: 10.5, fontWeight: '800' },
 
-  rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  rowActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  
-  rowTitleWrap: { flex: 1, gap: 6 },
-  rowLabel: { fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase', fontWeight: '800' },
-  valueRow: { flexDirection: 'row', alignItems: 'center' },
-  
-  statusPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, alignSelf: 'flex-start' },
-  statusPillText: { fontSize: 12, fontWeight: '800', textAlign: 'center' },
-  
-  rowValue: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
-  actionIconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  copyIconBtn: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
-  
-  inlineEditor: { paddingTop: 16 },
-  editCard: { padding: 16, borderRadius: 20, gap: 14 },
-  editorBadgeRow: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, gap: 4 },
-  editorBadgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  editorHintText: { fontSize: 12 },
-  dateSelect: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, gap: 4 },
-  dateLabel: { fontSize: 11, letterSpacing: 0.4 },
-  dateValue: { fontSize: 15, fontWeight: '800' },
-  editorActions: { flexDirection: 'row', gap: 12, marginTop: 8 },
-  pillActionBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 52, borderRadius: 999, gap: 6 },
-  pillActionBtnText: { fontSize: 13, fontWeight: '800', letterSpacing: 0.8 },
-  attachDocBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 16, borderRadius: 16, marginTop: 4 },
-  attachDocBtnText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
-  customDatePicker: { borderRadius: 16, padding: 12, gap: 8 },
-  
-  viewerOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', paddingHorizontal: 20, backgroundColor: 'rgba(0,0,0,0.6)' },
+  // Inline editor
+  editCard: { padding: 12, borderRadius: 16, borderWidth: 1, gap: 12, marginTop: 4 },
+  editorBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  editorHintText: { fontSize: 11, fontWeight: '700', flex: 1 },
+  dateSelect: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
+  dateLabel: { fontSize: 9.5, fontWeight: '800', letterSpacing: 1 },
+  dateValue: { fontSize: 14.5, fontWeight: '800' },
+  customDatePicker: { borderRadius: 14, padding: 10, gap: 8 },
+  datePickerDoneBtn: { borderRadius: 12, paddingVertical: 10, alignItems: 'center' },
+  datePickerDoneText: { fontSize: 13.5, fontWeight: '800' },
+  attachDocBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 12,
+    borderRadius: 13,
+    borderWidth: 1,
+  },
+  attachDocBtnText: { fontSize: 11.5, fontWeight: '800', letterSpacing: 0.4 },
+  editorActions: { flexDirection: 'row', gap: 8 },
+  pillActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 46,
+    borderRadius: 999,
+    borderWidth: 1,
+    gap: 5,
+  },
+  pillActionBtnText: { fontSize: 12.5, fontWeight: '800', letterSpacing: 0.6 },
+
+  // FASTag & Annual Pass smart card
+  fastagSmartCard: {
+    borderRadius: 24,
+    padding: 20,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+  fastagCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  fastagLogoBlock: {
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  fastagLogoImage: { width: 58, height: 18, resizeMode: 'contain' },
+  contactlessBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fastagCardBottom: { marginTop: 22, position: 'relative' },
+  fastagLabel: { color: '#94A3B8', fontSize: 9.5, fontWeight: '800', letterSpacing: 1.4, textTransform: 'uppercase' },
+  fastagAmount: { fontSize: 36, fontWeight: '900', letterSpacing: -1, marginTop: 2, fontVariant: ['tabular-nums'] },
+  fastagWatermark: { position: 'absolute', right: -12, bottom: -14, opacity: 0.06 },
+  fastagPassSection: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+    marginTop: 18,
+    paddingTop: 14,
+  },
+  fastagPassRow: { flexDirection: 'row', alignItems: 'center' },
+  passTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  passStatusChip: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  passStatusChipText: { fontSize: 9.5, fontWeight: '900', letterSpacing: 0.5 },
+  passMetaRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
+  fastagPassCount: { color: '#FFFFFF', fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  fastagPassMax: { color: '#94A3B8', fontSize: 15, fontWeight: '700' },
+  fastagPassExpiry: { color: '#94A3B8', fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
+  fastagPassAlert: { color: '#FCA5A5' },
+  passBarTrack: {
+    width: '100%',
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    overflow: 'hidden',
+    marginTop: 4,
+  },
+  passBarFill: { height: '100%', borderRadius: 999 },
+
+  // Shared section cards & 2-col pairs
+  sectionCard: {
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 14,
+    gap: 12,
+  },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  sectionTitle: { fontSize: 10.5, fontWeight: '800', letterSpacing: 1.2, textTransform: 'uppercase' },
+  sectionHint: { fontSize: 11, fontWeight: '600' },
+  pairStack: { gap: 10 },
+  pairRow: { flexDirection: 'row', gap: 10 },
+  pairSpacer: { flex: 1 },
+
+  galleryCard: {
+    flex: 1,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 12,
+    gap: 6,
+  },
+  galleryCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  galleryIconWrap: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  galleryTitle: { fontSize: 13.5, fontWeight: '800', letterSpacing: -0.2, marginTop: 2 },
+  gallerySubtitle: { fontSize: 11, fontWeight: '500' },
+
+  // Identity tab hero & grid
+  identityHero: {
+    borderRadius: 24,
+    padding: 20,
+    gap: 14,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+  identityHeroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  identityPill: {
+    backgroundColor: 'rgba(199,210,254,0.18)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  identityPillText: { color: '#E0E7FF', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  identityCopyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  identityRegText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900', letterSpacing: 0.8 },
+  identityHeroBody: { gap: 3 },
+  identityModel: { color: '#FFFFFF', fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
+  identityVariant: { color: '#C7D2FE', fontSize: 12, fontWeight: '600', letterSpacing: 0.3 },
+  identityHeroFooter: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  identityMetaBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  identityMetaText: { color: '#E0E7FF', fontSize: 11, fontWeight: '700' },
+  nonEditableCell: {
+    flex: 1,
+    borderRadius: 14,
+    paddingHorizontal: 11,
+    paddingVertical: 11,
+    gap: 5,
+  },
+  staticCellHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 4 },
+  copyIconBtn: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
+  identityValue: { fontSize: 13.5, fontWeight: '800', letterSpacing: -0.1 },
+
+  // Viewer modal
+  viewerOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', paddingHorizontal: 20, backgroundColor: 'rgba(0,0,0,0.62)' },
   viewerCard: { borderRadius: 28, padding: 24, gap: 20 },
   viewerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   viewerTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.5 },
@@ -928,31 +1601,6 @@ const styles = StyleSheet.create({
   viewerPreview: { borderRadius: 24, padding: 30, minHeight: 280, alignItems: 'center', justifyContent: 'center', gap: 16 },
   viewerBadge: { width: 72, height: 72, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   viewerDocTitle: { fontSize: 20, fontWeight: '900' },
-  datePickerDoneBtn: { borderRadius: 14, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
-  datePickerDoneText: { fontSize: 14, fontWeight: '800' },
   openPdfBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 28, paddingVertical: 16, borderRadius: 999, marginTop: 12 },
   openPdfBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800', letterSpacing: 0.5 },
-  
-  // ── FASTAG SMART CARD STYLES ──
-  fastagSmartCard: { 
-    backgroundColor: '#0F172A', // Deep slate/navy
-    borderRadius: 24, 
-    padding: 24, 
-    minHeight: 160,
-    justifyContent: 'space-between',
-    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 6,
-    overflow: 'hidden'
-  },
-  fastagCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  fastagLogoBlock: { flexDirection: 'row', alignItems: 'center' },
-  fastagLogoImage: { width: 64, height: 22, resizeMode: 'contain' },
-  fastagCardBottom: { marginTop: 32, position: 'relative' },
-  fastagLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '800', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 4 },
-  fastagAmount: { fontSize: 40, fontWeight: '900', letterSpacing: -1 },
-  fastagWatermark: { position: 'absolute', right: -10, bottom: -10, opacity: 0.05, transform: [{ scale: 1.5 }] },
-  fastagPassSection: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.10)', marginTop: 20, paddingTop: 16 },
-  fastagPassRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  fastagPassCount: { color: '#FFFFFF', fontSize: 24, fontWeight: '900', letterSpacing: -0.5 },
-  fastagPassExpiry: { color: '#94A3B8', fontSize: 12, fontWeight: '700', flexShrink: 1 },
-  fastagPassAlert: { color: '#FCA5A5' },
 });
