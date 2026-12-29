@@ -387,7 +387,7 @@ export function CarInfoBottomSheet({
   const entries = useAppStore((state) => state.entries);
   const currentUser = useAppStore((state) => state.currentUser);
   const [rendered, setRendered] = useState(visible);
-  const [activeTab, setActiveTab] = useState<CarSpecTab>('health');
+  const [activeTab, setActiveTab] = useState<CarSpecTab>('on_road');
   const [activeField, setActiveField] = useState<CarSpecEditableFieldKey | null>(null);
   const [selectedGalleryItem, setSelectedGalleryItem] = useState<LegalGalleryKey | null>(null);
   const [draftDate, setDraftDate] = useState<Date>(new Date());
@@ -503,7 +503,7 @@ export function CarInfoBottomSheet({
     ]).start(() => {
       setRendered(false);
       setActiveField(null);
-      setActiveTab('health');
+      setActiveTab('on_road');
       setSelectedGalleryItem(null);
       setDraftCost('');
       setDraftOdometer('');

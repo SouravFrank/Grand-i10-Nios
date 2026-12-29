@@ -142,7 +142,7 @@ const DEFAULT_CAR_SPEC: CarSpec = {
   lastSparkPlugsChangedOn: "Not set",
   lastBatteryChangedOn: "Not set",
   lastBrakePadsChangedOn: "05 Sep 2025",
-  lastTyresChangedOn: "Not set",
+  lastTyresChangedOn: "11 May 2026",
   lastWheelAlignmentOn: "Not set",
   lastWheelAlignmentOdometer: 0,
   tyreSetup: buildDefaultTyreSetup(),
