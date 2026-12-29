@@ -1,25 +1,38 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { type ComponentProps } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { type ComponentProps, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
   Image,
+  Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { z } from 'zod';
 
-import { PrimaryButton } from '@/components/PrimaryButton';
-import { ScreenContainer } from '@/components/ScreenContainer';
+import { GradientActionButton } from '@/components/GradientActionButton';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { ALLOWED_USERS } from '@/constants/users';
 import { authenticateWithPassword, canUseBiometricAuth } from '@/services/auth/authService';
 import { runSyncCycle } from '@/services/sync/syncEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import appIcon from '../../assets/images/g-i10-App-icon.webp';
+
+const PEARL_ACCENT = '#0D9488';
+const PEARL_DEEP = '#0F766E';
+const ERROR_ACCENT = '#EF4444';
+const USER_COLORS: Record<string, string> = {
+  ayan: '#3B82F6',
+  sourav: '#8B5CF6',
+};
 
 const loginSchema = z.object({
   userId: z.string().trim().min(1, 'User ID is required.'),
@@ -36,7 +49,10 @@ type AuthInputProps = {
   onChangeText: (value: string) => void;
   placeholder: string;
   secureTextEntry?: boolean;
+  showPasswordToggle?: boolean;
   error?: string;
+  returnKeyType?: 'next' | 'done';
+  onSubmitEditing?: () => void;
 };
 
 function AuthInput({
@@ -46,9 +62,20 @@ function AuthInput({
   onChangeText,
   placeholder,
   secureTextEntry = false,
+  showPasswordToggle = false,
   error,
+  returnKeyType,
+  onSubmitEditing,
 }: AuthInputProps) {
   const { colors, isDark } = useAppTheme();
+  const [hidden, setHidden] = useState(secureTextEntry);
+  const [focused, setFocused] = useState(false);
+
+  const borderColor = error
+    ? `${ERROR_ACCENT}88`
+    : focused
+      ? PEARL_ACCENT
+      : colors.border;
 
   return (
     <View style={styles.fieldBlock}>
@@ -57,44 +84,80 @@ function AuthInput({
         style={[
           styles.fieldShell,
           {
-            borderColor: error ? colors.textSecondary : colors.border,
-            backgroundColor: colors.backgroundSecondary,
+            borderColor,
+            backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : colors.backgroundSecondary,
           },
-        ]}>
+        ]}
+      >
         <View
           style={[
             styles.fieldIcon,
             {
-              backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+              backgroundColor: error
+                ? 'rgba(239,68,68,0.14)'
+                : focused
+                  ? `${PEARL_ACCENT}1E`
+                  : isDark
+                    ? 'rgba(255,255,255,0.08)'
+                    : 'rgba(15,23,42,0.06)',
             },
-          ]}>
-          <MaterialCommunityIcons name={icon} size={18} color={colors.textPrimary} />
+          ]}
+        >
+          <MaterialCommunityIcons
+            name={icon}
+            size={18}
+            color={error ? ERROR_ACCENT : focused ? PEARL_ACCENT : colors.textPrimary}
+          />
         </View>
         <TextInput
           value={value}
           onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           placeholder={placeholder}
           placeholderTextColor={colors.textSecondary}
-          secureTextEntry={secureTextEntry}
+          secureTextEntry={showPasswordToggle ? hidden : secureTextEntry}
           autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
           style={[styles.fieldInput, { color: colors.textPrimary }]}
         />
+        {showPasswordToggle && (
+          <Pressable
+            onPress={() => setHidden((prev) => !prev)}
+            hitSlop={10}
+            style={styles.eyeBtn}
+          >
+            <MaterialCommunityIcons
+              name={hidden ? 'eye-outline' : 'eye-off-outline'}
+              size={19}
+              color={colors.textSecondary}
+            />
+          </Pressable>
+        )}
       </View>
-      {error ? <Text style={[styles.fieldError, { color: colors.textSecondary }]}>{error}</Text> : null}
+      {error && (
+        <View style={styles.errorRow}>
+          <MaterialCommunityIcons name="alert-circle-outline" size={13} color={ERROR_ACCENT} />
+          <Text style={styles.fieldError}>{error}</Text>
+        </View>
+      )}
     </View>
   );
 }
 
 export function LoginScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const login = useAppStore((state) => state.login);
-  const userPlaceholder = ALLOWED_USERS.map((user) => user.id).join('/');
-  const accentTone = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
-  const highlightTone = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.9)';
+  const userPlaceholder = ALLOWED_USERS.map((user) => user.id).join(' / ');
 
   const {
     control,
     handleSubmit,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
     setError,
   } = useForm<LoginForm>({
@@ -104,6 +167,8 @@ export function LoginScreen() {
       password: '',
     },
   });
+
+  const currentUserIdDraft = watch('userId').trim().toLowerCase();
 
   const onSubmit = handleSubmit(async (values) => {
     const user = await authenticateWithPassword(values.userId, values.password);
@@ -128,314 +193,423 @@ export function LoginScreen() {
   });
 
   return (
-    <ScreenContainer>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['left', 'right', 'top']}
+    >
+      <LiquidOrbsBackground primaryColor={PEARL_ACCENT} secondaryColor="#3B82F6" />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[`rgba(13, 148, 136, ${isDark ? 0.24 : 0.16})`, 'transparent']}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.topWash}
+      />
+
       <KeyboardAwareScrollView
         style={styles.keyboardContainer}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 20) + 12 },
+        ]}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        enableOnAndroid={true}
-        enableAutomaticScroll={true}
+        enableOnAndroid
+        enableAutomaticScroll
+        extraScrollHeight={80}
         bounces={false}
         overScrollMode="never"
       >
-        <View style={styles.page}>
-            <View
-              pointerEvents="none"
-              style={[styles.orbLarge, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' }]}
-            />
-            <View
-              pointerEvents="none"
-              style={[styles.orbSmall, { backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)' }]}
-            />
+        {/* ── Top Brand Bar ── */}
+        <Animated.View entering={FadeInDown.duration(300)} style={styles.topBar}>
+          <View
+            style={[
+              styles.brandBadge,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <MaterialCommunityIcons name="car-sports" size={16} color={PEARL_ACCENT} />
+            <Text style={[styles.brandText, { color: colors.textPrimary }]}>
+              Grand i10 Nios
+            </Text>
+          </View>
 
-            <View style={[styles.heroCard, { borderColor: colors.border, backgroundColor: colors.card }]}>
-              <View style={[styles.heroTopRow, { backgroundColor: accentTone, borderColor: colors.border }]}>
-                <View style={styles.heroBadge}>
-                  <MaterialCommunityIcons name="shield-check-outline" size={16} color={colors.textPrimary} />
-                  <Text style={[styles.heroBadgeText, { color: colors.textPrimary }]}>Secure fleet access</Text>
-                </View>
-                <View style={[styles.heroPill, { backgroundColor: highlightTone, borderColor: colors.border }]}>
-                  <MaterialCommunityIcons name="road-variant" size={16} color={colors.textPrimary} />
-                  <Text style={[styles.heroPillText, { color: colors.textPrimary }]}>Daily usage</Text>
-                </View>
-              </View>
+          <View
+            style={[
+              styles.securePill,
+              {
+                backgroundColor: `${PEARL_ACCENT}16`,
+                borderColor: `${PEARL_ACCENT}38`,
+              },
+            ]}
+          >
+            <MaterialCommunityIcons name="shield-check-outline" size={14} color={PEARL_ACCENT} />
+            <Text style={[styles.securePillText, { color: PEARL_ACCENT }]}>
+              PRIVATE
+            </Text>
+          </View>
+        </Animated.View>
 
-              <View style={styles.header}>
-                <View style={[styles.iconFrame, { borderColor: colors.border, backgroundColor: colors.background }]}>
-                  <Image
-                    source={appIcon}
-                    style={styles.icon}
-                    resizeMode="contain"
-                  />
-                </View>
+        {/* ── Hero Identity Block ── */}
+        <Animated.View
+          entering={FadeInDown.delay(60).springify().damping(18)}
+          style={styles.heroBlock}
+        >
+          <View
+            style={[
+              styles.iconGlow,
+              {
+                backgroundColor: `${PEARL_ACCENT}${isDark ? '22' : '16'}`,
+                borderColor: `${PEARL_ACCENT}${isDark ? '44' : '30'}`,
+              },
+            ]}
+          >
+            <Image source={appIcon} style={styles.appIcon} resizeMode="cover" />
+          </View>
 
-                <View style={styles.heroCopy}>
-                  <Text style={[styles.eyebrow, { color: colors.textSecondary }]}>WELCOME IN</Text>
-                  <Text style={[styles.title, { color: colors.textPrimary }]}>Viraaj</Text>
-                  <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-                    Sign in to log trips, fuel, and expense activity with your assigned account.
-                  </Text>
-                </View>
-              </View>
-            </View>
+          <Text style={[styles.eyebrow, { color: PEARL_ACCENT }]}>
+            SIGN IN TO CONTINUE
+          </Text>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>Viraaj</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+            Log trips, fuel fills, tolls, and shared expenses with your account.
+          </Text>
+        </Animated.View>
 
-            <View style={[styles.form, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View style={styles.formHeader}>
-                <Text style={[styles.formEyebrow, { color: colors.textSecondary }]}>USER LOGIN</Text>
-                <Text style={[styles.formTitle, { color: colors.textPrimary }]}>Use your credentials</Text>
-                <Text style={[styles.formText, { color: colors.textSecondary }]}>
-                  Authorized IDs for this build: {userPlaceholder}
-                </Text>
-              </View>
+        {/* ── Login Form Card ── */}
+        <Animated.View
+          entering={FadeInUp.delay(130).springify().damping(18)}
+          style={[
+            styles.formCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          {/* Quick Account Chips */}
+          <View style={styles.accountBlock}>
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>
+              QUICK SELECT
+            </Text>
+            <View style={styles.accountRow}>
+              {ALLOWED_USERS.map((user) => {
+                const active = currentUserIdDraft === user.id.toLowerCase();
+                const userColor = USER_COLORS[user.name.toLowerCase()] ?? PEARL_ACCENT;
+                const initial = user.name.trim().charAt(0).toUpperCase();
 
-              <Controller
-                control={control}
-                name="userId"
-                render={({ field: { onChange, value } }) => (
-                  <AuthInput
-                    label="User ID"
-                    icon="account-outline"
-                    value={value}
-                    onChangeText={onChange}
-                    placeholder={userPlaceholder}
-                    error={errors.userId?.message}
-                  />
-                )}
-              />
-
-              <Controller
-                control={control}
-                name="password"
-                render={({ field: { onChange, value } }) => (
-                  <AuthInput
-                    label="Password"
-                    icon="lock-outline"
-                    value={value}
-                    onChangeText={onChange}
-                    placeholder="Enter password"
-                    secureTextEntry
-                    error={errors.password?.message}
-                  />
-                )}
-              />
-
-              <PrimaryButton
-                label="LOGIN"
-                onPress={onSubmit}
-                loading={isSubmitting}
-                style={styles.primaryAction}
-              />
+                return (
+                  <Pressable
+                    key={user.id}
+                    onPress={() => setValue('userId', user.id, { shouldValidate: true, shouldDirty: true })}
+                    style={({ pressed }) => [
+                      styles.accountChip,
+                      {
+                        backgroundColor: active
+                          ? `${userColor}18`
+                          : isDark
+                            ? 'rgba(255,255,255,0.04)'
+                            : colors.backgroundSecondary,
+                        borderColor: active ? userColor : colors.border,
+                        transform: [{ scale: pressed ? 0.97 : 1 }],
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.accountAvatar,
+                        { backgroundColor: active ? userColor : `${userColor}22` },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.accountAvatarText,
+                          { color: active ? '#FFFFFF' : userColor },
+                        ]}
+                      >
+                        {initial}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.accountName,
+                        { color: active ? userColor : colors.textPrimary },
+                      ]}
+                    >
+                      {user.name}
+                    </Text>
+                    {active && (
+                      <MaterialCommunityIcons name="check-circle" size={16} color={userColor} />
+                    )}
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
+
+          <Controller
+            control={control}
+            name="userId"
+            render={({ field: { onChange, value } }) => (
+              <AuthInput
+                label="USER ID"
+                icon="account-outline"
+                value={value}
+                onChangeText={onChange}
+                placeholder={userPlaceholder}
+                returnKeyType="next"
+                error={errors.userId?.message}
+              />
+            )}
+          />
+
+          <Controller
+            control={control}
+            name="password"
+            render={({ field: { onChange, value } }) => (
+              <AuthInput
+                label="PASSWORD"
+                icon="lock-outline"
+                value={value}
+                onChangeText={onChange}
+                placeholder="Enter password"
+                secureTextEntry
+                showPasswordToggle
+                returnKeyType="done"
+                onSubmitEditing={onSubmit}
+                error={errors.password?.message}
+              />
+            )}
+          />
+
+          <View style={styles.ctaRow}>
+            <GradientActionButton
+              label="SIGN IN"
+              onPress={onSubmit}
+              loading={isSubmitting}
+              accent={PEARL_ACCENT}
+              accentDeep={PEARL_DEEP}
+            />
+          </View>
+        </Animated.View>
+
+        {/* Subtle footer */}
+        <Animated.View entering={FadeInUp.delay(200).duration(300)} style={styles.footerRow}>
+          <MaterialCommunityIcons name="fingerprint" size={15} color={colors.textSecondary} />
+          <Text style={[styles.footerText, { color: colors.textSecondary }]}>
+            Biometric unlock activates automatically when available
+          </Text>
+        </Animated.View>
       </KeyboardAwareScrollView>
-    </ScreenContainer>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  topWash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 280,
+  },
   keyboardContainer: {
     flex: 1,
   },
   scrollContent: {
     flexGrow: 1,
-  },
-  page: {
-    flexGrow: 1,
-    justifyContent: 'flex-start',
-    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 12,
     gap: 22,
-    paddingTop: 20,
-    paddingBottom: 24,
-    position: 'relative',
-    overflow: 'hidden',
+    justifyContent: 'space-between',
   },
-  orbLarge: {
-    position: 'absolute',
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    top: -40,
-    right: -80,
-  },
-  orbSmall: {
-    position: 'absolute',
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    bottom: 12,
-    left: -48,
-  },
-  heroCard: {
-    width: '100%',
-    maxWidth: 430,
-    borderWidth: 1,
-    borderRadius: 28,
-    padding: 18,
-    gap: 18,
-  },
-  heroTopRow: {
-    minHeight: 46,
-    borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+
+  // Top bar
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    flexWrap: 'wrap',
+    gap: 10,
   },
-  heroBadge: {
+  brandBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  brandText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    letterSpacing: -0.1,
+  },
+  securePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  securePillText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+
+  // Hero
+  heroBlock: {
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 8,
+  },
+  iconGlow: {
+    width: 96,
+    height: 96,
+    borderRadius: 28,
+    borderWidth: 1,
+    padding: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+    shadowColor: PEARL_ACCENT,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 18,
+    elevation: 8,
+  },
+  appIcon: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 20,
+  },
+  eyebrow: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 1.8,
+  },
+  title: {
+    fontSize: 34,
+    fontWeight: '900',
+    letterSpacing: -0.8,
+  },
+  subtitle: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    textAlign: 'center',
+    maxWidth: 290,
+  },
+
+  // Form Card
+  formCard: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderRadius: 28,
+    padding: 18,
+    gap: 15,
+  },
+  accountBlock: {
+    gap: 8,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  accountChip: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    flexShrink: 1,
-  },
-  heroBadgeText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  heroPill: {
-    minHeight: 32,
+    borderWidth: 1,
+    borderRadius: 15,
     paddingHorizontal: 10,
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    paddingVertical: 10,
   },
-  heroPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-    flexWrap: 'wrap',
-  },
-  iconFrame: {
-    width: 110,
-    height: 110,
-    borderRadius: 28,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 14,
-    overflow: 'hidden',
-  },
-  icon: {
-    width: 110,
-    height: 110,
-  },
-  heroCopy: {
-    flex: 1,
-    gap: 6,
-  },
-  eyebrow: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-  },
-  title: {
-    fontSize: 30,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  featureRow: {
-    flexDirection: 'row',
-    gap: 12,
-    flexWrap: 'wrap',
-  },
-  featureCard: {
-    flex: 1,
-    minWidth: 160,
-    borderWidth: 1,
-    borderRadius: 20,
-    padding: 14,
-    gap: 10,
-  },
-  featureIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  accountAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  featureCopy: {
-    gap: 3,
-  },
-  featureTitle: {
+  accountAvatarText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '900',
   },
-  featureText: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  form: {
-    width: '100%',
-    maxWidth: 430,
-    gap: 16,
-    borderRadius: 28,
-    borderWidth: 1,
-    padding: 20,
-  },
-  formHeader: {
-    gap: 6,
-  },
-  formEyebrow: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 1.4,
-  },
-  formTitle: {
-    fontSize: 24,
+  accountName: {
+    flex: 1,
+    fontSize: 14,
     fontWeight: '800',
   },
-  formText: {
-    fontSize: 13,
-    lineHeight: 20,
-  },
+
   fieldBlock: {
     gap: 6,
   },
   fieldLabel: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    paddingHorizontal: 2,
   },
   fieldShell: {
-    minHeight: 58,
+    minHeight: 54,
     borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 12,
+    borderRadius: 16,
+    paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   fieldIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   fieldInput: {
     flex: 1,
     fontSize: 15,
+    fontWeight: '600',
     paddingVertical: 0,
   },
-  fieldError: {
-    fontSize: 12,
+  eyeBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
   },
-  primaryAction: {
-    height: 54,
-    borderRadius: 18,
+  errorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 2,
+  },
+  fieldError: {
+    color: ERROR_ACCENT,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  ctaRow: {
+    flexDirection: 'row',
     marginTop: 4,
+  },
+
+  // Footer
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  footerText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });
