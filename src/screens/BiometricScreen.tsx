@@ -1,24 +1,49 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useCallback, useEffect, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInDown,
+  FadeInUp,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PrimaryButton } from '@/components/PrimaryButton';
-import { ScreenContainer } from '@/components/ScreenContainer';
+import { GradientActionButton } from '@/components/GradientActionButton';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { authenticateWithBiometric } from '@/services/auth/authService';
 import { runSyncCycle } from '@/services/sync/syncEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { useAppTheme } from '@/theme/useAppTheme';
+import appIcon from '../../assets/images/g-i10-App-icon.webp';
+
+const PEARL_ACCENT = '#0D9488';
+const PEARL_DEEP = '#0F766E';
+const PEARL_DARK = '#062F2D';
+const ERROR_ACCENT = '#EF4444';
 
 export function BiometricScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const currentUser = useAppStore((state) => state.currentUser);
   const unlockWithBiometric = useAppStore((state) => state.unlockWithBiometric);
   const fallbackToPassword = useAppStore((state) => state.fallbackToPassword);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const accentTone = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
-  const ringTone = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)';
 
-  const tryBiometric = async () => {
+  const pulse1 = useSharedValue(0);
+  const pulse2 = useSharedValue(0);
+  const coreScale = useSharedValue(1);
+
+  const tryBiometric = useCallback(async () => {
     setLoading(true);
     setError(null);
 
@@ -26,250 +51,495 @@ export function BiometricScreen() {
     setLoading(false);
 
     if (!success) {
-      setError('Biometric verification failed.');
+      setError('Verification failed. Tap the sensor or use your password.');
       return;
     }
 
     unlockWithBiometric();
     void runSyncCycle();
-  };
+  }, [unlockWithBiometric]);
 
   useEffect(() => {
     void tryBiometric();
-  }, []);
+  }, [tryBiometric]);
+
+  // Soft radar/sonar pulse rings around the biometric sensor
+  useEffect(() => {
+    pulse1.value = withRepeat(
+      withTiming(1, { duration: 2400, easing: Easing.out(Easing.cubic) }),
+      -1,
+      false,
+    );
+    pulse2.value = withDelay(
+      1200,
+      withRepeat(
+        withTiming(1, { duration: 2400, easing: Easing.out(Easing.cubic) }),
+        -1,
+        false,
+      ),
+    );
+  }, [pulse1, pulse2]);
+
+  const pulseRing1Style = useAnimatedStyle(() => ({
+    opacity: interpolate(pulse1.value, [0, 0.25, 1], [0, 0.45, 0]),
+    transform: [{ scale: interpolate(pulse1.value, [0, 1], [0.78, 1.48]) }],
+  }));
+
+  const pulseRing2Style = useAnimatedStyle(() => ({
+    opacity: interpolate(pulse2.value, [0, 0.25, 1], [0, 0.38, 0]),
+    transform: [{ scale: interpolate(pulse2.value, [0, 1], [0.78, 1.48]) }],
+  }));
+
+  const coreAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: coreScale.value }],
+  }));
+
+  const activeAccent = error ? ERROR_ACCENT : PEARL_ACCENT;
+  const userName = currentUser?.name?.trim();
+  const statusText = loading
+    ? 'Verifying identity…'
+    : error
+      ? 'Authentication failed'
+      : 'Tap sensor to unlock';
 
   return (
-    <ScreenContainer>
-      <ScrollView
-        bounces={false}
-        alwaysBounceVertical={false}
-        overScrollMode="never"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}>
-        <View style={styles.page}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['left', 'right', 'top']}
+    >
+      <LiquidOrbsBackground primaryColor={activeAccent} secondaryColor="#3B82F6" />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[
+          error
+            ? `rgba(239, 68, 68, ${isDark ? 0.22 : 0.14})`
+            : `rgba(13, 148, 136, ${isDark ? 0.24 : 0.16})`,
+          'transparent',
+        ]}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.topWash}
+      />
+
+      <View
+        style={[
+          styles.container,
+          { paddingBottom: Math.max(insets.bottom, 20) + 8 },
+        ]}
+      >
+        {/* ── Top Brand Bar ── */}
+        <Animated.View entering={FadeInDown.duration(320)} style={styles.topBar}>
           <View
-            pointerEvents="none"
-            style={[styles.orbTop, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)' }]}
-          />
+            style={[
+              styles.brandBadge,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Image source={appIcon} style={styles.brandIcon} />
+            <Text style={[styles.brandText, { color: colors.textPrimary }]}>
+              Grand i10 Nios
+            </Text>
+          </View>
+
           <View
-            pointerEvents="none"
-            style={[styles.orbBottom, { backgroundColor: isDark ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.03)' }]}
-          />
+            style={[
+              styles.lockPill,
+              {
+                backgroundColor: `${activeAccent}16`,
+                borderColor: `${activeAccent}38`,
+              },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={error ? 'shield-alert-outline' : 'shield-check-outline'}
+              size={14}
+              color={activeAccent}
+            />
+            <Text style={[styles.lockPillText, { color: activeAccent }]}>
+              {error ? 'RETRY' : 'SECURED'}
+            </Text>
+          </View>
+        </Animated.View>
 
-          <View style={[styles.heroCard, { borderColor: colors.border, backgroundColor: colors.card }]}>
-            <View style={[styles.heroPill, { borderColor: colors.border, backgroundColor: accentTone }]}>
-              <MaterialCommunityIcons name="shield-lock-outline" size={16} color={colors.textPrimary} />
-              <Text style={[styles.heroPillText, { color: colors.textPrimary }]}>Encrypted biometric sign-in</Text>
+        {/* ── Centerpiece Greeting + Biometric Sensor ── */}
+        <View style={styles.centerStage}>
+          <Animated.View
+            entering={FadeInDown.delay(80).springify().damping(18)}
+            style={styles.headerBlock}
+          >
+            <Text style={[styles.eyebrow, { color: activeAccent }]}>
+              BIOMETRIC UNLOCK
+            </Text>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>
+              {userName ? `Welcome back,\n${userName}` : 'Welcome back'}
+            </Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              Confirm your fingerprint or Face ID to access your car dashboard.
+            </Text>
+          </Animated.View>
+
+          {/* Interactive pulsing fingerprint medallion */}
+          <Animated.View
+            entering={FadeIn.delay(140).duration(380)}
+            style={styles.sensorStage}
+          >
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.pulseRing,
+                { borderColor: activeAccent },
+                pulseRing1Style,
+              ]}
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.pulseRing,
+                { borderColor: activeAccent },
+                pulseRing2Style,
+              ]}
+            />
+
+            <View
+              style={[
+                styles.sensorHalo,
+                {
+                  backgroundColor: `${activeAccent}${isDark ? '18' : '12'}`,
+                  borderColor: `${activeAccent}${isDark ? '38' : '2A'}`,
+                },
+              ]}
+            >
+              <Animated.View style={coreAnimStyle}>
+                <Pressable
+                  disabled={loading}
+                  onPress={() => void tryBiometric()}
+                  onPressIn={() => {
+                    coreScale.value = withSpring(0.92, { damping: 16, stiffness: 360 });
+                  }}
+                  onPressOut={() => {
+                    coreScale.value = withSpring(1, { damping: 14, stiffness: 260 });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Authenticate with biometrics"
+                  style={styles.sensorPress}
+                >
+                  <LinearGradient
+                    colors={
+                      error
+                        ? ['#EF4444', '#B91C1C']
+                        : [PEARL_ACCENT, PEARL_DEEP, PEARL_DARK]
+                    }
+                    start={{ x: 0.2, y: 0 }}
+                    end={{ x: 0.85, y: 1 }}
+                    style={styles.sensorCore}
+                  >
+                    <MaterialCommunityIcons
+                      name={error ? 'fingerprint-off' : 'fingerprint'}
+                      size={56}
+                      color="#FFFFFF"
+                    />
+                  </LinearGradient>
+                </Pressable>
+              </Animated.View>
             </View>
+          </Animated.View>
 
-            <View style={styles.fingerprintStage}>
-              <View style={[styles.ringOuter, { borderColor: ringTone }]}>
-                <View style={[styles.ringMiddle, { borderColor: ringTone }]}>
-                  <View style={[styles.fingerprintCore, { backgroundColor: colors.textPrimary }]}>
-                    <MaterialCommunityIcons name="fingerprint" size={58} color={colors.invertedText} />
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.header}>
-              <Text style={[styles.title, { color: colors.textPrimary }]}>BIOMETRIC UNLOCK</Text>
-              <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-                Use your fingerprint or Face ID for a faster and more secure return to the dashboard.
+          {/* Status indicator pill / error alert */}
+          <Animated.View
+            entering={FadeInUp.delay(200).springify().damping(18)}
+            style={styles.statusArea}
+          >
+            <View
+              style={[
+                styles.statusPill,
+                {
+                  backgroundColor: error ? 'rgba(239,68,68,0.12)' : colors.card,
+                  borderColor: error ? 'rgba(239,68,68,0.38)' : colors.border,
+                },
+              ]}
+            >
+              <View style={[styles.statusDot, { backgroundColor: activeAccent }]} />
+              <Text
+                style={[
+                  styles.statusText,
+                  { color: error ? (isDark ? '#FCA5A5' : '#DC2626') : colors.textPrimary },
+                ]}
+              >
+                {statusText}
               </Text>
             </View>
 
-            <View style={styles.infoRow}>
-              <View style={[styles.infoCard, { borderColor: colors.border, backgroundColor: colors.background }]}>
-                <View style={[styles.infoIcon, { backgroundColor: accentTone }]}>
-                  <MaterialCommunityIcons name="flash-outline" size={18} color={colors.textPrimary} />
-                </View>
-                <Text style={[styles.infoTitle, { color: colors.textPrimary }]}>Quick unlock</Text>
-                <Text style={[styles.infoText, { color: colors.textSecondary }]}>Open the app without typing your password.</Text>
-              </View>
+            {error && (
+              <Text style={[styles.errorDetail, { color: colors.textSecondary }]}>
+                {error}
+              </Text>
+            )}
+          </Animated.View>
 
-              <View style={[styles.infoCard, { borderColor: colors.border, backgroundColor: colors.background }]}>
-                <View style={[styles.infoIcon, { backgroundColor: accentTone }]}>
-                  <MaterialCommunityIcons name="cellphone-lock" size={18} color={colors.textPrimary} />
-                </View>
-                <Text style={[styles.infoTitle, { color: colors.textPrimary }]}>Private on device</Text>
-                <Text style={[styles.infoText, { color: colors.textSecondary }]}>Your biometric confirmation stays on this device.</Text>
-              </View>
+          {/* Compact trust strip */}
+          <Animated.View
+            entering={FadeInUp.delay(250).duration(320)}
+            style={styles.trustRow}
+          >
+            <View style={[styles.trustChip, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <MaterialCommunityIcons name="cellphone-lock" size={14} color={PEARL_ACCENT} />
+              <Text style={[styles.trustText, { color: colors.textSecondary }]}>On-device</Text>
             </View>
-
-            {error ? (
-              <View style={[styles.errorCard, { borderColor: colors.border, backgroundColor: colors.background }]}>
-                <MaterialCommunityIcons name="alert-circle-outline" size={18} color={colors.textPrimary} />
-                <Text style={[styles.error, { color: colors.textSecondary }]}>{error}</Text>
-              </View>
-            ) : null}
-
-            <View style={styles.actions}>
-              <PrimaryButton
-                label="SCAN FINGERPRINT"
-                onPress={() => void tryBiometric()}
-                loading={loading}
-                style={styles.primaryAction}
-              />
-              <PrimaryButton
-                label="USE PASSWORD"
-                variant="secondary"
-                onPress={fallbackToPassword}
-                style={styles.secondaryAction}
-              />
+            <View style={[styles.trustChip, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <MaterialCommunityIcons name="lightning-bolt" size={14} color={PEARL_ACCENT} />
+              <Text style={[styles.trustText, { color: colors.textSecondary }]}>Instant</Text>
             </View>
-          </View>
+            <View style={[styles.trustChip, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <MaterialCommunityIcons name="cloud-sync-outline" size={14} color={PEARL_ACCENT} />
+              <Text style={[styles.trustText, { color: colors.textSecondary }]}>Auto sync</Text>
+            </View>
+          </Animated.View>
         </View>
-      </ScrollView>
-    </ScreenContainer>
+
+        {/* ── Bottom Action Dock ── */}
+        <Animated.View
+          entering={FadeInUp.delay(280).springify().damping(18)}
+          style={styles.actionsDock}
+        >
+          <View style={styles.primaryBtnRow}>
+            <GradientActionButton
+              label={error ? 'TRY AGAIN' : 'UNLOCK NOW'}
+              onPress={() => void tryBiometric()}
+              loading={loading}
+              accent={error ? ERROR_ACCENT : PEARL_ACCENT}
+              accentDeep={error ? '#B91C1C' : PEARL_DEEP}
+            />
+          </View>
+
+          <Pressable
+            onPress={fallbackToPassword}
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.passwordBtn,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name="form-textbox-password"
+              size={18}
+              color={colors.textPrimary}
+            />
+            <Text style={[styles.passwordBtnText, { color: colors.textPrimary }]}>
+              Use Password Instead
+            </Text>
+          </Pressable>
+        </Animated.View>
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContent: {
-    flexGrow: 1,
-  },
-  page: {
+  safeArea: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 20,
-    position: 'relative',
-    overflow: 'hidden',
   },
-  orbTop: {
+  topWash: {
     position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    top: -50,
-    right: -70,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 280,
   },
-  orbBottom: {
-    position: 'absolute',
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    bottom: -10,
-    left: -50,
+  container: {
+    flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    justifyContent: 'space-between',
   },
-  heroCard: {
-    width: '100%',
-    maxWidth: 430,
-    borderWidth: 1,
-    borderRadius: 30,
-    padding: 22,
-    gap: 20,
-  },
-  heroPill: {
-    alignSelf: 'center',
-    minHeight: 36,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+
+  // Top bar
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  heroPillText: {
+  brandBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingLeft: 6,
+    paddingRight: 14,
+    paddingVertical: 5,
+  },
+  brandIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 9,
+  },
+  brandText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: -0.1,
   },
-  fingerprintStage: {
+  lockPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ringOuter: {
-    width: 220,
-    height: 220,
-    borderRadius: 110,
+    gap: 5,
     borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  lockPillText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+
+  // Center stage
+  centerStage: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 26,
+    paddingVertical: 12,
   },
-  ringMiddle: {
-    width: 172,
-    height: 172,
-    borderRadius: 86,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  fingerprintCore: {
-    width: 118,
-    height: 118,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  header: {
+  headerBlock: {
     alignItems: 'center',
     gap: 8,
+    paddingHorizontal: 12,
+  },
+  eyebrow: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 1.8,
   },
   title: {
-    fontSize: 30,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    fontSize: 32,
+    fontWeight: '900',
+    letterSpacing: -0.7,
+    lineHeight: 38,
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 13.5,
+    lineHeight: 20,
     textAlign: 'center',
+    maxWidth: 290,
   },
-  infoRow: {
-    flexDirection: 'row',
-    gap: 12,
-    flexWrap: 'wrap',
-  },
-  infoCard: {
-    flex: 1,
-    minWidth: 160,
-    borderWidth: 1,
-    borderRadius: 20,
-    padding: 14,
-    gap: 10,
-  },
-  infoIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+
+  // Fingerprint sensor stage
+  sensorStage: {
+    width: 196,
+    height: 196,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  infoTitle: {
-    fontSize: 14,
-    fontWeight: '700',
+  pulseRing: {
+    position: 'absolute',
+    width: 152,
+    height: 152,
+    borderRadius: 76,
+    borderWidth: 1.5,
   },
-  infoText: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  errorCard: {
+  sensorHalo: {
+    width: 146,
+    height: 146,
+    borderRadius: 73,
     borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sensorPress: {
+    borderRadius: 56,
+    shadowColor: PEARL_ACCENT,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.36,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  sensorCore: {
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Status
+  statusArea: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
-  error: {
-    fontSize: 13,
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  statusText: {
+    fontSize: 12.5,
+    fontWeight: '800',
     letterSpacing: 0.2,
-    flex: 1,
+  },
+  errorDetail: {
+    fontSize: 12.5,
+    textAlign: 'center',
+    maxWidth: 280,
     lineHeight: 18,
   },
-  actions: {
-    gap: 12,
+
+  // Trust chips
+  trustRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
   },
-  primaryAction: {
-    height: 54,
-    borderRadius: 18,
+  trustChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
-  secondaryAction: {
+  trustText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+
+  // Bottom actions
+  actionsDock: {
+    gap: 10,
+  },
+  primaryBtnRow: {
+    flexDirection: 'row',
+  },
+  passwordBtn: {
     height: 52,
-    borderRadius: 18,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  passwordBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 0.2,
   },
 });

@@ -645,6 +645,12 @@ export function CarInfoBottomSheet({
       return;
     }
 
+    const isExpiryField = ON_ROAD_EDITABLE_CONFIG.some((item) => item.key === activeField);
+    // For expiry fields (PUCC, Insurance, Road Tax, Fitness), the picked date
+    // is a future validity date — log the timeline entry as of now so it
+    // doesn't stay pinned at the top of the timeline.
+    const entryDate = isExpiryField ? Date.now() : Math.min(draftDate.getTime(), Date.now());
+
     onSaveFieldEdit({
       field: activeField,
       label: config.label,
@@ -653,7 +659,7 @@ export function CarInfoBottomSheet({
       odometer: parsedOdometer,
       cost: Number.isFinite(parsedCost) ? parsedCost : undefined,
       wheelAlignmentOdometer: activeField === 'lastWheelAlignmentOn' ? parsedOdometer : undefined,
-      entryDate: draftDate.getTime(),
+      entryDate,
     });
     cancelEdit();
   };
@@ -984,9 +990,11 @@ export function CarInfoBottomSheet({
                       {isActive && (
                         <View style={[styles.editCard, { backgroundColor: secondarySurfaceColor, borderColor: colors.border }]}>
                           <View style={[styles.editorBadgeRow, { backgroundColor: `${tabAccent}14` }]}>
-                            <MaterialIcons name="history" size={13} color={tabAccent} />
+                            <MaterialIcons name={activeTab === 'on_road' ? 'event-available' : 'history'} size={13} color={tabAccent} />
                             <Text style={[styles.editorHintText, { color: tabAccent }]} numberOfLines={1}>
-                              Backdated allowed · Current {lastOdometer} km
+                              {activeTab === 'on_road'
+                                ? 'Expiry date saved · Logged today'
+                                : `Backdated allowed · Current ${lastOdometer} km`}
                             </Text>
                           </View>
 
@@ -998,7 +1006,9 @@ export function CarInfoBottomSheet({
                               <MaterialIcons name="calendar-today" size={14} color={tabAccent} />
                             </View>
                             <View style={{ flex: 1, gap: 1 }}>
-                              <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>DATE</Text>
+                              <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>
+                                {activeTab === 'on_road' ? 'EXPIRY DATE' : 'DATE'}
+                              </Text>
                               <Text style={[styles.dateValue, { color: colors.textPrimary }]}>
                                 {dayjs(draftDate).format(INDIA_DATE_FORMAT)}
                               </Text>
