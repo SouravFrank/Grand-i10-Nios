@@ -4,7 +4,10 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { STORAGE_KEYS } from "@/constants/storage";
 import { canUseBiometricAuth } from "@/services/auth/authService";
-import { removeEntryFromRealtimeDb } from "@/services/realtime/entriesRepository";
+import {
+  removeEntryFromRealtimeDb,
+  stableJsonStringify,
+} from "@/services/realtime/entriesRepository";
 import { sha256 } from "@/services/security/hash";
 import {
     buildEntryIntegrityHash,
@@ -211,7 +214,7 @@ function requiresCarSpecNormalization(
   const keys = Object.keys(DEFAULT_CAR_SPEC) as (keyof CarSpec)[];
   const serializeCarSpecValue = (value: unknown) =>
     typeof value === "object" && value !== null
-      ? JSON.stringify(value)
+      ? stableJsonStringify(value)
       : String(value);
 
   return keys.some((key) => {

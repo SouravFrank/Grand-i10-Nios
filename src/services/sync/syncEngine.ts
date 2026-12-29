@@ -14,6 +14,7 @@ import {
   pushCarSpecFieldsToRealtimeDb,
   pushCarSpecToRealtimeDb,
   pushEntryToRealtimeDb,
+  stableJsonStringify,
 } from "@/services/realtime/entriesRepository";
 import {
   pullMileageFromRealtimeDb,
@@ -75,7 +76,8 @@ function diffCarSpecAgainstBaseline(
   for (const key of Object.keys(local) as (keyof CarSpec)[]) {
     if (key === "tyreSetup") {
       if (
-        JSON.stringify(local.tyreSetup) !== JSON.stringify(baseline.tyreSetup)
+        stableJsonStringify(local.tyreSetup) !==
+        stableJsonStringify(baseline.tyreSetup)
       ) {
         changes.tyreSetup = local.tyreSetup;
       }
