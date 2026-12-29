@@ -108,7 +108,7 @@ const FIELD_ICONS: Partial<Record<CarSpecEditableFieldKey, keyof typeof Material
   lastWheelAlignmentOn: 'tire',
   puccExpireDate: 'leaf',
   insuranceValidUpTo: 'shield-check',
-  taxValidUpTo: 'receipt',
+  taxValidUpTo: 'receipt-text-outline',
   fitnessValidUpTo: 'certificate',
 };
 
@@ -139,7 +139,7 @@ const LEGAL_GALLERY_ITEMS: LegalGalleryItem[] = [
   { key: 'insurance', title: 'Insurance', subtitle: 'Policy document', icon: 'policy', accent: '#0EA5E9' },
   { key: 'rc', title: 'RC', subtitle: 'Registration cert', icon: 'description', accent: '#2563EB' },
   { key: 'fitness', title: 'Fitness', subtitle: 'Fitness certificate', icon: 'verified', accent: '#F59E0B' },
-  { key: 'roadTax', title: 'Road Tax', subtitle: 'Tax payment proof', icon: 'account-balance-wallet', accent: '#8B5CF6' },
+  { key: 'roadTax', title: 'Road Tax', subtitle: 'Tax payment proof', icon: 'receipt-long', accent: '#8B5CF6' },
   { key: 'numberPlate', title: 'Number Plate', subtitle: 'Plate photo', icon: 'directions-car', accent: '#475569' },
   { key: 'pdiReport', title: 'PDI Report', subtitle: 'Inspection report', icon: 'fact-check', accent: '#EF4444' },
   { key: 'tyreWarranty', title: 'Tyre Warranty', subtitle: 'Yokohama card', icon: 'settings', accent: '#0284C7' },
