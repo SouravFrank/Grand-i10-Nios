@@ -1,5 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef } from 'react';
 import {
   Animated,
@@ -15,78 +16,152 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppAlertProvider } from '@/components/AppAlert';
+import { FastagBrandIcon } from '@/components/FastagBrandIcon';
+import { GradientActionButton } from '@/components/GradientActionButton';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { dayjs, INDIA_DATE_FORMAT, INDIA_MONTH_FORMAT } from '@/utils/day';
 
-export type CategoryFilter = 'all' | 'odometer' | 'fuel' | 'expense_fasttag' | 'expense_car_maintenance' | 'expense_parking' | 'expense_traffic_violation' | 'expense_others' | 'spec_update';
+export type CategoryFilter =
+  | 'all'
+  | 'odometer'
+  | 'fuel'
+  | 'expense_fasttag'
+  | 'expense_car_maintenance'
+  | 'expense_parking'
+  | 'expense_traffic_violation'
+  | 'expense_others'
+  | 'spec_update';
 export type DatePreset = 'all' | 'last7' | 'last30' | 'thisMonth' | 'custom';
 export type DateTarget = 'from' | 'to';
 type ViewContextOption = { id: string; name: string };
 type MonthOption = string;
 
 interface SmartFilterSheetProps {
-  isOpen: boolean; isRendered: boolean; onClose: () => void;
-  category: CategoryFilter; onCategoryChange: (category: CategoryFilter) => void;
-  selectedUser: string; onUserChange: (userId: string) => void;
-  selectedMonth: string; onMonthChange: (month: string) => void;
-  datePreset: DatePreset; onDatePresetChange: (preset: DatePreset) => void;
-  fromDate: Date | null; toDate: Date | null; onDateChange: (target: DateTarget, date: Date | null) => void;
-  viewContextOptions: ViewContextOption[]; monthOptions: MonthOption[]; matchedCount: number; activeFilterPills: string[];
-  isDatePickerVisible: boolean; onDatePickerVisibilityChange: (visible: boolean) => void;
-  activeDateTarget: DateTarget | null; onActiveDateTargetChange: (target: DateTarget | null) => void;
-  onReset: () => void; minDate?: Date; maxDate?: Date;
+  isOpen: boolean;
+  isRendered: boolean;
+  onClose: () => void;
+  category: CategoryFilter;
+  onCategoryChange: (category: CategoryFilter) => void;
+  selectedUser: string;
+  onUserChange: (userId: string) => void;
+  selectedMonth: string;
+  onMonthChange: (month: string) => void;
+  datePreset: DatePreset;
+  onDatePresetChange: (preset: DatePreset) => void;
+  fromDate: Date | null;
+  toDate: Date | null;
+  onDateChange: (target: DateTarget, date: Date | null) => void;
+  viewContextOptions: ViewContextOption[];
+  monthOptions: MonthOption[];
+  matchedCount: number;
+  activeFilterPills: string[];
+  isDatePickerVisible: boolean;
+  onDatePickerVisibilityChange: (visible: boolean) => void;
+  activeDateTarget: DateTarget | null;
+  onActiveDateTargetChange: (target: DateTarget | null) => void;
+  onReset: () => void;
+  minDate?: Date;
+  maxDate?: Date;
 }
 
-const CATEGORY_LABELS: Record<CategoryFilter, string> = {
-  all: 'All Categories', odometer: 'Odometer', fuel: 'Fuel', expense_fasttag: 'Fastag', expense_car_maintenance: 'Maintenance', expense_parking: 'Parking', expense_traffic_violation: 'Traffic Fine', expense_others: 'Others', spec_update: 'Specs Update',
-};
+const SHEET_ACCENT = '#2E86F0';
+const SHEET_ACCENT_DEEP = '#1D4ED8';
 
-const DATE_PRESET_OPTIONS: { id: DatePreset; label: string }[] = [
-  { id: 'all', label: 'All time' }, { id: 'last7', label: 'Last 7 days' }, { id: 'last30', label: 'Last 30 days' }, { id: 'thisMonth', label: 'This month' },
+const CATEGORY_CONFIG: Array<{
+  id: CategoryFilter;
+  label: string;
+  icon: keyof typeof MaterialIcons.glyphMap;
+  accent: string;
+}> = [
+  { id: 'all', label: 'All', icon: 'apps', accent: '#2E86F0' },
+  { id: 'odometer', label: 'Trips', icon: 'route', accent: '#0EA5E9' },
+  { id: 'fuel', label: 'Fuel', icon: 'local-gas-station', accent: '#F59E0B' },
+  { id: 'expense_fasttag', label: 'FASTag', icon: 'toll', accent: '#F97316' },
+  { id: 'expense_parking', label: 'Parking', icon: 'local-parking', accent: '#10B981' },
+  { id: 'expense_traffic_violation', label: 'Fine', icon: 'gavel', accent: '#EF4444' },
+  { id: 'expense_car_maintenance', label: 'Maintenance', icon: 'build', accent: '#8B5CF6' },
+  { id: 'expense_others', label: 'Others', icon: 'receipt-long', accent: '#64748B' },
+  { id: 'spec_update', label: 'Specs', icon: 'tune', accent: '#0D9488' },
+];
+
+const DATE_PRESET_OPTIONS: { id: DatePreset; label: string; icon: keyof typeof MaterialIcons.glyphMap }[] = [
+  { id: 'all', label: 'All time', icon: 'all-inclusive' },
+  { id: 'last7', label: '7 days', icon: 'today' },
+  { id: 'last30', label: '30 days', icon: 'date-range' },
+  { id: 'thisMonth', label: 'This month', icon: 'calendar-view-month' },
 ];
 
 export function SmartFilterSheet({
-  isOpen, isRendered, onClose, category, onCategoryChange, selectedUser, onUserChange,
-  selectedMonth, onMonthChange, datePreset, onDatePresetChange, fromDate, toDate,
-  onDateChange, viewContextOptions, monthOptions, matchedCount, activeFilterPills,
-  isDatePickerVisible, onDatePickerVisibilityChange, activeDateTarget, onActiveDateTargetChange, onReset, minDate, maxDate,
+  isOpen,
+  isRendered,
+  onClose,
+  category,
+  onCategoryChange,
+  selectedUser,
+  onUserChange,
+  selectedMonth,
+  onMonthChange,
+  datePreset,
+  onDatePresetChange,
+  fromDate,
+  toDate,
+  onDateChange,
+  viewContextOptions,
+  monthOptions,
+  matchedCount,
+  activeFilterPills,
+  isDatePickerVisible,
+  onDatePickerVisibilityChange,
+  activeDateTarget,
+  onActiveDateTargetChange,
+  onReset,
+  minDate,
+  maxDate,
 }: SmartFilterSheetProps) {
   const { isDark, colors } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const secondarySurfaceColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.045)';
 
-  const translateY = useRef(new Animated.Value(600)).current;
+  const translateY = useRef(new Animated.Value(640)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
+
+  const handleClose = () => {
+    Animated.parallel([
+      Animated.timing(translateY, { toValue: 640, duration: 200, useNativeDriver: true }),
+      Animated.timing(overlayOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
+    ]).start(() => onClose());
+  };
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: (_, gestureState) => Math.abs(gestureState.dy) > 5,
-      onPanResponderMove: (_, gestureState) => { if (gestureState.dy > 0) translateY.setValue(gestureState.dy); },
+      onPanResponderMove: (_, gestureState) => {
+        if (gestureState.dy > 0) translateY.setValue(gestureState.dy);
+      },
       onPanResponderRelease: (_, gestureState) => {
         if (gestureState.dy > 120 || gestureState.vy > 1.5) handleClose();
-        else Animated.spring(translateY, { toValue: 0, useNativeDriver: true, bounciness: 0 }).start();
+        else Animated.spring(translateY, { toValue: 0, useNativeDriver: true, tension: 110, friction: 14 }).start();
       },
-    })
+    }),
   ).current;
-
-  const handleClose = () => {
-    Animated.parallel([
-      Animated.timing(translateY, { toValue: 600, duration: 200, useNativeDriver: true }),
-      Animated.timing(overlayOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
-    ]).start(() => onClose());
-  };
 
   useEffect(() => {
     if (isOpen) {
+      translateY.setValue(640);
+      overlayOpacity.setValue(0);
       Animated.parallel([
-        Animated.spring(translateY, { toValue: 0, tension: 40, friction: 7, useNativeDriver: true }),
-        Animated.timing(overlayOpacity, { toValue: 1, duration: 300, useNativeDriver: true }),
+        Animated.spring(translateY, { toValue: 0, tension: 62, friction: 11, useNativeDriver: true }),
+        Animated.timing(overlayOpacity, { toValue: 1, duration: 260, useNativeDriver: true }),
       ]).start();
     }
   }, [isOpen, translateY, overlayOpacity]);
 
   const openDatePicker = (target: DateTarget) => {
-    onActiveDateTargetChange(target); onDatePickerVisibilityChange(true); onDatePresetChange('custom');
+    onActiveDateTargetChange(target);
+    onDatePickerVisibilityChange(true);
+    onDatePresetChange('custom');
   };
 
   const handleDatePickerChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
@@ -106,194 +181,553 @@ export function SmartFilterSheet({
     return new Date();
   })();
 
-  const categoryOptions: CategoryFilter[] = ['all', 'odometer', 'fuel', 'expense_fasttag', 'expense_car_maintenance', 'expense_parking', 'expense_traffic_violation', 'expense_others', 'spec_update'];
+  const hasActiveFilters = activeFilterPills.length > 0;
 
   return (
     <Modal transparent statusBarTranslucent animationType="none" visible={isRendered} onRequestClose={handleClose}>
       <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
       </Animated.View>
-      
+
       <View style={styles.sheetAnchor}>
-        <Animated.View style={[styles.sheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 16, transform: [{ translateY }] }]}>
-          
-          {/* Header with drag handle */}
+        <Animated.View
+          style={[
+            styles.sheet,
+            { backgroundColor: colors.background, transform: [{ translateY }] },
+          ]}
+        >
+          {/* Clipped animated liquid orb backdrop */}
+          <View pointerEvents="none" style={styles.sheetBgClip}>
+            <LiquidOrbsBackground primaryColor={SHEET_ACCENT} secondaryColor="#6366F1" />
+            <LinearGradient
+              colors={[`rgba(46, 134, 240, ${isDark ? 0.22 : 0.14})`, 'transparent']}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.sheetTopWash}
+            />
+          </View>
+
+          {/* Drag handle + header */}
           <View {...panResponder.panHandlers}>
             <View style={styles.handleWrap}>
-              <View style={[styles.handle, { backgroundColor: colors.border }]} />
+              <View
+                style={[
+                  styles.handle,
+                  { backgroundColor: isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.16)' },
+                ]}
+              />
             </View>
-            <View style={styles.filterHeadRow}>
-              <View>
-                <Text style={[styles.filterHeadTitle, { color: colors.textPrimary }]}>Smart Filters</Text>
-                <Text style={[styles.filterHeadMeta, { color: colors.primary }]}>{matchedCount} Entries Matched</Text>
+            <View style={styles.headerRow}>
+              <View style={styles.headerLeft}>
+                <View style={styles.eyebrowRow}>
+                  <Text style={[styles.eyebrow, { color: SHEET_ACCENT }]}>TIMELINE FILTERS</Text>
+                  <View style={[styles.countPill, { backgroundColor: `${SHEET_ACCENT}1A` }]}>
+                    <Text style={[styles.countPillText, { color: SHEET_ACCENT }]}>
+                      {matchedCount} match{matchedCount === 1 ? '' : 'es'}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[styles.title, { color: colors.textPrimary }]}>Smart Filters</Text>
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <Pressable onPress={onReset} hitSlop={12} style={[styles.clearBtn, { backgroundColor: colors.backgroundSecondary }]}>
-                  <Text style={[styles.clearBtnText, { color: colors.textPrimary }]}>Clear All</Text>
-                </Pressable>
-                <Pressable onPress={handleClose} hitSlop={12} style={{ padding: 4 }}>
-                  <MaterialIcons name="close" size={24} color={colors.textPrimary} />
-                </Pressable>
-              </View>
+
+              <Pressable
+                onPress={handleClose}
+                hitSlop={10}
+                style={({ pressed }) => [
+                  styles.iconBtn,
+                  { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <MaterialIcons name="close" size={18} color={colors.textPrimary} />
+              </Pressable>
             </View>
           </View>
 
-          {/* Active filter pills */}
-          {activeFilterPills.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.activePillsRow}>
+          {/* Active filter summary pills */}
+          {hasActiveFilters && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.activePillsRow}
+              style={styles.activePillsScroll}
+            >
               {activeFilterPills.map((pill) => (
-                <View key={pill} style={[styles.activePill, { backgroundColor: `${colors.primary}15` }]}>
-                  <Text style={[styles.activePillText, { color: colors.primary }]}>{pill}</Text>
+                <View
+                  key={pill}
+                  style={[
+                    styles.activePill,
+                    { backgroundColor: `${SHEET_ACCENT}16`, borderColor: `${SHEET_ACCENT}38` },
+                  ]}
+                >
+                  <View style={[styles.activePillDot, { backgroundColor: SHEET_ACCENT }]} />
+                  <Text style={[styles.activePillText, { color: SHEET_ACCENT }]}>{pill}</Text>
                 </View>
               ))}
             </ScrollView>
-          ) : (
-            <Text style={[styles.noFilterText, { color: colors.textSecondary }]}>No active filters applied</Text>
           )}
 
-          {/* Filter sections */}
+          {/* Filter Sections */}
           <ScrollView contentContainerStyle={styles.filterInner} showsVerticalScrollIndicator={false}>
-            
-            <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Entry Type</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-              {categoryOptions.map((filter) => {
-                const active = filter === category;
-                return (
-                  <Pressable key={filter} onPress={() => onCategoryChange(filter)} style={[styles.filterChip, { backgroundColor: active ? colors.textPrimary : colors.backgroundSecondary }]}>
-                    {active && <MaterialIcons name="check" size={14} color={colors.background} />}
-                    <Text style={[styles.filterChipText, { color: active ? colors.background : colors.textPrimary }]}>{CATEGORY_LABELS[filter]}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+            {/* Entry Type (Wrapped grid with category accents) */}
+            <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>ENTRY TYPE</Text>
+              <View style={styles.chipWrapGrid}>
+                {CATEGORY_CONFIG.map((item) => {
+                  const active = item.id === category;
+                  const isFastag = item.id === 'expense_fasttag';
 
-            <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Visibility Context</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-              {viewContextOptions.map((ctx) => {
-                const active = selectedUser === ctx.id;
-                return (
-                  <Pressable key={ctx.id} onPress={() => onUserChange(ctx.id)} style={[styles.filterChip, { backgroundColor: active ? colors.textPrimary : colors.backgroundSecondary }]}>
-                    {active && <MaterialIcons name="check" size={14} color={colors.background} />}
-                    <Text style={[styles.filterChipText, { color: active ? colors.background : colors.textPrimary }]}>{ctx.name}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Month</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-              {monthOptions.map((month) => {
-                const active = month === selectedMonth;
-                const label = month === 'all' ? 'All months' : dayjs(`${month}-01`).format(INDIA_MONTH_FORMAT);
-                return (
-                  <Pressable key={month} onPress={() => onMonthChange(month)} style={[styles.filterChip, { backgroundColor: active ? colors.textPrimary : colors.backgroundSecondary }]}>
-                    {active && <MaterialIcons name="check" size={14} color={colors.background} />}
-                    <Text style={[styles.filterChipText, { color: active ? colors.background : colors.textPrimary }]}>{label}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Date Range</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-              {DATE_PRESET_OPTIONS.map((option) => {
-                const active = datePreset === option.id;
-                return (
-                  <Pressable key={option.id} onPress={() => onDatePresetChange(option.id)} style={[styles.filterChip, { backgroundColor: active ? colors.textPrimary : colors.backgroundSecondary }]}>
-                    {active && <MaterialIcons name="check" size={14} color={colors.background} />}
-                    <Text style={[styles.filterChipText, { color: active ? colors.background : colors.textPrimary }]}>{option.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            {/* Custom Date Pickers */}
-            <View style={styles.datePickerRow}>
-              {(['from', 'to'] as DateTarget[]).map((target) => {
-                const selected = target === 'from' ? fromDate : toDate;
-                return (
-                  <Pressable key={target} onPress={() => openDatePicker(target)} style={[styles.datePickCard, { backgroundColor: colors.backgroundSecondary }]}>
-                    <Text style={[styles.datePickLabel, { color: colors.textSecondary }]}>{target === 'from' ? 'FROM' : 'TO'}</Text>
-                    <View style={styles.datePickValueRow}>
-                      <MaterialIcons name="event" size={16} color={colors.primary} />
-                      <Text style={[styles.datePickValue, { color: colors.textPrimary }]}>{selected ? dayjs(selected).format(INDIA_DATE_FORMAT) : 'Select date'}</Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
+                  return (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => onCategoryChange(item.id)}
+                      style={({ pressed }) => [
+                        styles.catChip,
+                        {
+                          backgroundColor: active ? `${item.accent}1A` : secondarySurfaceColor,
+                          borderColor: active ? item.accent : 'transparent',
+                          transform: [{ scale: pressed ? 0.96 : 1 }],
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.catChipIcon,
+                          {
+                            backgroundColor: isFastag
+                              ? active
+                                ? '#FFFFFF'
+                                : `${item.accent}14`
+                              : active
+                                ? item.accent
+                                : `${item.accent}1E`,
+                          },
+                        ]}
+                      >
+                        {isFastag ? (
+                          <FastagBrandIcon size={16} />
+                        ) : (
+                          <MaterialIcons
+                            name={item.icon}
+                            size={13}
+                            color={active ? '#FFFFFF' : item.accent}
+                          />
+                        )}
+                      </View>
+                      <Text
+                        style={[
+                          styles.catChipText,
+                          { color: active ? item.accent : colors.textPrimary },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
 
-            {/* Native Date Picker Dropdown */}
-            {isDatePickerVisible && activeDateTarget ? (
-              <View style={[styles.nativePickerWrap, { backgroundColor: colors.backgroundSecondary }]}>
-                <View style={styles.nativePickerTop}>
-                  <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Choose {activeDateTarget === 'from' ? 'From Date' : 'To Date'}</Text>
-                  {Platform.OS === 'ios' && (
-                    <Pressable onPress={() => onDatePickerVisibilityChange(false)}>
-                      <Text style={[styles.filterChipText, { color: colors.primary }]}>Done</Text>
+            {/* Visibility Context */}
+            <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                VISIBILITY CONTEXT
+              </Text>
+              <View style={styles.chipWrapGrid}>
+                {viewContextOptions.map((ctx) => {
+                  const active = selectedUser === ctx.id;
+                  const lower = ctx.name.toLowerCase();
+                  const ctxAccent = lower.includes('ayan')
+                    ? '#3B82F6'
+                    : lower.includes('sourav')
+                      ? '#8B5CF6'
+                      : lower.includes('shared')
+                        ? '#10B981'
+                        : SHEET_ACCENT;
+
+                  return (
+                    <Pressable
+                      key={ctx.id}
+                      onPress={() => onUserChange(ctx.id)}
+                      style={({ pressed }) => [
+                        styles.pillChip,
+                        {
+                          backgroundColor: active ? `${ctxAccent}1A` : secondarySurfaceColor,
+                          borderColor: active ? ctxAccent : 'transparent',
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      {active && <MaterialIcons name="check" size={14} color={ctxAccent} />}
+                      <Text
+                        style={[
+                          styles.pillChipText,
+                          { color: active ? ctxAccent : colors.textPrimary },
+                        ]}
+                      >
+                        {ctx.name}
+                      </Text>
                     </Pressable>
-                  )}
-                </View>
-                <DateTimePicker
-                  mode="date"
-                  value={pickerDate}
-                  accentColor={Platform.OS === 'ios' ? colors.textPrimary : (isDark ? '#60A5FA' : '#2563EB')}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  minimumDate={activeDateTarget === 'from' ? minDate : fromDate ?? minDate}
-                  maximumDate={activeDateTarget === 'from' ? (toDate && dayjs(toDate).isBefore(dayjs(), 'day') ? toDate : new Date()) : maxDate}
-                  onChange={handleDatePickerChange}
-                  positiveButton={Platform.OS === 'android' ? { label: 'Apply', textColor: isDark ? '#60A5FA' : '#2563EB' } : undefined}
-                  negativeButton={Platform.OS === 'android' ? { label: 'Cancel', textColor: isDark ? '#94A3B8' : '#64748B' } : undefined}
-                  textColor={Platform.OS === 'ios' ? colors.textPrimary : undefined}
-                  themeVariant={isDark ? 'dark' : 'light'}
-                />
+                  );
+                })}
               </View>
-            ) : null}
-            
+            </View>
+
+            {/* Month Selector */}
+            <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>MONTH</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.horizontalRow}
+              >
+                {monthOptions.map((month) => {
+                  const active = month === selectedMonth;
+                  const label =
+                    month === 'all' ? 'All months' : dayjs(`${month}-01`).format(INDIA_MONTH_FORMAT);
+                  return (
+                    <Pressable
+                      key={month}
+                      onPress={() => onMonthChange(month)}
+                      style={[
+                        styles.pillChip,
+                        {
+                          backgroundColor: active ? `${SHEET_ACCENT}1A` : secondarySurfaceColor,
+                          borderColor: active ? SHEET_ACCENT : 'transparent',
+                        },
+                      ]}
+                    >
+                      {active && <MaterialIcons name="check" size={14} color={SHEET_ACCENT} />}
+                      <Text
+                        style={[
+                          styles.pillChipText,
+                          { color: active ? SHEET_ACCENT : colors.textPrimary },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            {/* Date Range Presets & Custom Range */}
+            <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>DATE RANGE</Text>
+              <View style={styles.chipWrapGrid}>
+                {DATE_PRESET_OPTIONS.map((option) => {
+                  const active = datePreset === option.id;
+                  return (
+                    <Pressable
+                      key={option.id}
+                      onPress={() => onDatePresetChange(option.id)}
+                      style={[
+                        styles.pillChip,
+                        {
+                          backgroundColor: active ? `${SHEET_ACCENT}1A` : secondarySurfaceColor,
+                          borderColor: active ? SHEET_ACCENT : 'transparent',
+                        },
+                      ]}
+                    >
+                      <MaterialIcons
+                        name={option.icon}
+                        size={14}
+                        color={active ? SHEET_ACCENT : colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.pillChipText,
+                          { color: active ? SHEET_ACCENT : colors.textPrimary },
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.datePickerRow}>
+                {(['from', 'to'] as DateTarget[]).map((target) => {
+                  const selected = target === 'from' ? fromDate : toDate;
+                  const isActiveTarget = isDatePickerVisible && activeDateTarget === target;
+                  return (
+                    <Pressable
+                      key={target}
+                      onPress={() => openDatePicker(target)}
+                      style={[
+                        styles.datePickCard,
+                        {
+                          backgroundColor: secondarySurfaceColor,
+                          borderColor: isActiveTarget
+                            ? SHEET_ACCENT
+                            : selected
+                              ? `${SHEET_ACCENT}44`
+                              : 'transparent',
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.datePickLabel, { color: colors.textSecondary }]}>
+                        {target === 'from' ? 'FROM' : 'TO'}
+                      </Text>
+                      <View style={styles.datePickValueRow}>
+                        <MaterialIcons name="event" size={15} color={selected ? SHEET_ACCENT : colors.textSecondary} />
+                        <Text
+                          style={[
+                            styles.datePickValue,
+                            { color: selected ? colors.textPrimary : colors.textSecondary },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {selected ? dayjs(selected).format(INDIA_DATE_FORMAT) : 'Select date'}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {isDatePickerVisible && activeDateTarget && (
+                <View style={[styles.nativePickerWrap, { backgroundColor: secondarySurfaceColor }]}>
+                  <View style={styles.nativePickerTop}>
+                    <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>
+                      PICK {activeDateTarget === 'from' ? 'FROM DATE' : 'TO DATE'}
+                    </Text>
+                    {Platform.OS === 'ios' && (
+                      <Pressable onPress={() => onDatePickerVisibilityChange(false)}>
+                        <Text style={[styles.doneText, { color: SHEET_ACCENT }]}>Done</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                  <DateTimePicker
+                    mode="date"
+                    value={pickerDate}
+                    accentColor={Platform.OS === 'ios' ? colors.textPrimary : (isDark ? '#60A5FA' : '#2563EB')}
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    minimumDate={activeDateTarget === 'from' ? minDate : fromDate ?? minDate}
+                    maximumDate={
+                      activeDateTarget === 'from'
+                        ? toDate && dayjs(toDate).isBefore(dayjs(), 'day')
+                          ? toDate
+                          : new Date()
+                        : maxDate
+                    }
+                    onChange={handleDatePickerChange}
+                    positiveButton={Platform.OS === 'android' ? { label: 'Apply', textColor: isDark ? '#60A5FA' : '#2563EB' } : undefined}
+                    negativeButton={Platform.OS === 'android' ? { label: 'Cancel', textColor: isDark ? '#94A3B8' : '#64748B' } : undefined}
+                    textColor={Platform.OS === 'ios' ? colors.textPrimary : undefined}
+                    themeVariant={isDark ? 'dark' : 'light'}
+                  />
+                </View>
+              )}
+            </View>
           </ScrollView>
+
+          {/* Pinned Footer Bar */}
+          <View
+            style={[
+              styles.footerBar,
+              {
+                borderTopColor: colors.border,
+                paddingBottom: Math.max(insets.bottom, 12),
+              },
+            ]}
+          >
+            <Pressable
+              onPress={onReset}
+              disabled={!hasActiveFilters}
+              style={({ pressed }) => [
+                styles.resetBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  opacity: !hasActiveFilters ? 0.45 : pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <MaterialIcons name="refresh" size={18} color={colors.textPrimary} />
+              <Text style={[styles.resetBtnText, { color: colors.textPrimary }]}>Reset</Text>
+            </Pressable>
+
+            <GradientActionButton
+              label={`SHOW ${matchedCount}`}
+              onPress={handleClose}
+              accent={SHEET_ACCENT}
+              accentDeep={SHEET_ACCENT_DEEP}
+            />
+          </View>
         </Animated.View>
       </View>
+
       {isRendered ? <AppAlertProvider priority={100} /> : null}
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.5)' },
+  overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.58)' },
   sheetAnchor: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: -5 },
-    elevation: 10,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
     maxHeight: '90%',
+    paddingTop: 6,
+    overflow: 'hidden',
   },
-  handleWrap: { alignItems: 'center', marginBottom: 12 },
-  handle: { width: 48, height: 5, borderRadius: 3, opacity: 0.5 },
-  filterHeadRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  filterHeadTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.5 },
-  filterHeadMeta: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5, marginTop: 4, textTransform: 'uppercase' },
-  clearBtn: { borderRadius: 14, paddingHorizontal: 16, paddingVertical: 8 },
-  clearBtnText: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
-  activePillsRow: { gap: 8, paddingRight: 10, marginVertical: 12 },
-  activePill: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6 },
-  activePillText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
-  noFilterText: { fontSize: 12, fontWeight: '600', fontStyle: 'italic', marginVertical: 12 },
-  filterInner: { gap: 16, paddingTop: 8, paddingBottom: 24 },
-  sectionLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: -4 },
-  filterRow: { gap: 8, paddingRight: 10 },
-  filterChip: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  filterChipText: { fontSize: 13, fontWeight: '700', letterSpacing: 0.2 },
-  datePickerRow: { flexDirection: 'row', gap: 12 },
-  datePickCard: { flex: 1, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14, gap: 6 },
-  datePickLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' },
-  datePickValueRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  datePickValue: { fontSize: 14, fontWeight: '800' },
-  nativePickerWrap: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 16, gap: 8 },
-  nativePickerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  sheetBgClip: {
+    ...StyleSheet.absoluteFillObject,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    overflow: 'hidden',
+  },
+  sheetTopWash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 180,
+  },
+  handleWrap: { alignItems: 'center', paddingVertical: 8 },
+  handle: { width: 42, height: 4.5, borderRadius: 3 },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    marginBottom: 10,
+    gap: 12,
+  },
+  headerLeft: { flex: 1, minWidth: 0, gap: 2 },
+  eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  eyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
+  countPill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  countPillText: { fontSize: 10, fontWeight: '800' },
+  title: { fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
+  iconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  activePillsScroll: { maxHeight: 36, marginBottom: 8 },
+  activePillsRow: { paddingHorizontal: 16, gap: 7, alignItems: 'center' },
+  activePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  activePillDot: { width: 5, height: 5, borderRadius: 3 },
+  activePillText: { fontSize: 11, fontWeight: '800' },
+
+  filterInner: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 16,
+    gap: 12,
+  },
+  sectionCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 14,
+    gap: 11,
+  },
+  sectionLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+  },
+  chipWrapGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  horizontalRow: { gap: 8, paddingRight: 4 },
+
+  catChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderRadius: 13,
+    borderWidth: 1,
+    paddingLeft: 6,
+    paddingRight: 11,
+    paddingVertical: 6,
+  },
+  catChipIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catChipText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+  },
+
+  pillChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  pillChipText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+
+  datePickerRow: { flexDirection: 'row', gap: 10, marginTop: 2 },
+  datePickCard: {
+    flex: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 4,
+  },
+  datePickLabel: { fontSize: 9.5, fontWeight: '800', letterSpacing: 1 },
+  datePickValueRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  datePickValue: { fontSize: 13.5, fontWeight: '800', flexShrink: 1 },
+  nativePickerWrap: { borderRadius: 16, padding: 12, gap: 6 },
+  nativePickerTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  doneText: { fontSize: 13.5, fontWeight: '800' },
+
+  footerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  resetBtn: {
+    height: 56,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 18,
+  },
+  resetBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
 });
