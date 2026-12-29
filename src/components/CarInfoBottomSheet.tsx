@@ -90,7 +90,7 @@ const TAB_CONFIG: Array<{
 }> = [
   { key: 'health', label: 'Health', icon: 'heart-pulse', accent: '#10B981' },
   { key: 'on_road', label: 'On Road', icon: 'shield-car', accent: '#F97316' },
-  { key: 'identity', label: 'Identity', icon: 'card-account-details', accent: '#6366F1' },
+  { key: 'identity', label: 'Identity', icon: 'card-account-details', accent: '#0D9488' },
 ];
 
 const FIELD_ICONS: Partial<Record<CarSpecEditableFieldKey, keyof typeof MaterialCommunityIcons.glyphMap>> = {
@@ -1153,7 +1153,7 @@ export function CarInfoBottomSheet({
             {activeTab === 'identity' && (
               <>
                 <LinearGradient
-                  colors={['#312E81', '#1E1B4B']}
+                  colors={['#0F766E', '#0B4F4A', '#062F2D']}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={styles.identityHero}
@@ -1167,7 +1167,7 @@ export function CarInfoBottomSheet({
                       style={styles.identityCopyBtn}
                     >
                       <Text style={styles.identityRegText}>{carSpec.registrationNumber}</Text>
-                      <MaterialIcons name="content-copy" size={14} color="#C7D2FE" />
+                      <MaterialIcons name="content-copy" size={14} color="#99F6E4" />
                     </Pressable>
                   </View>
 
@@ -1178,11 +1178,11 @@ export function CarInfoBottomSheet({
 
                   <View style={styles.identityHeroFooter}>
                     <View style={styles.identityMetaBadge}>
-                      <MaterialIcons name="palette" size={13} color="#C7D2FE" />
+                      <MaterialIcons name="palette" size={13} color="#99F6E4" />
                       <Text style={styles.identityMetaText}>{carSpec.carColor}</Text>
                     </View>
                     <View style={styles.identityMetaBadge}>
-                      <MaterialIcons name="calendar-today" size={12} color="#C7D2FE" />
+                      <MaterialIcons name="calendar-today" size={12} color="#99F6E4" />
                       <Text style={styles.identityMetaText}>{carSpec.manufacturingYear}</Text>
                     </View>
                   </View>
@@ -1551,12 +1551,12 @@ const styles = StyleSheet.create({
   },
   identityHeroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   identityPill: {
-    backgroundColor: 'rgba(199,210,254,0.18)',
+    backgroundColor: 'rgba(153,246,228,0.18)',
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  identityPillText: { color: '#E0E7FF', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  identityPillText: { color: '#CCFBF1', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
   identityCopyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1569,7 +1569,7 @@ const styles = StyleSheet.create({
   identityRegText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900', letterSpacing: 0.8 },
   identityHeroBody: { gap: 3 },
   identityModel: { color: '#FFFFFF', fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
-  identityVariant: { color: '#C7D2FE', fontSize: 12, fontWeight: '600', letterSpacing: 0.3 },
+  identityVariant: { color: '#99F6E4', fontSize: 12, fontWeight: '600', letterSpacing: 0.3 },
   identityHeroFooter: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   identityMetaBadge: {
     flexDirection: 'row',
@@ -1580,7 +1580,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  identityMetaText: { color: '#E0E7FF', fontSize: 11, fontWeight: '700' },
+  identityMetaText: { color: '#CCFBF1', fontSize: 11, fontWeight: '700' },
   nonEditableCell: {
     flex: 1,
     borderRadius: 14,
