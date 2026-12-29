@@ -87,7 +87,12 @@ export function HomeScreen({ navigation }: Props) {
   const handleCarSpecSave = async (submission: CarSpecFieldUpdateSubmission) => {
     const { field, label, previousValue, value, odometer, cost, wheelAlignmentOdometer, entryDate } = submission;
     const updates: Partial<CarSpec> = { [field]: value };
-    if (field === 'lastWheelAlignmentOn' && wheelAlignmentOdometer !== undefined) {
+    if (
+      field === 'lastWheelAlignmentOn' &&
+      typeof wheelAlignmentOdometer === 'number' &&
+      Number.isFinite(wheelAlignmentOdometer) &&
+      wheelAlignmentOdometer > 0
+    ) {
       updates.lastWheelAlignmentOdometer = wheelAlignmentOdometer;
     }
     updateCarSpec(updates);

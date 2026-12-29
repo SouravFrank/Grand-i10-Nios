@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -94,7 +95,6 @@ const DATE_PRESET_OPTIONS: { id: DatePreset; label: string; icon: keyof typeof M
 
 export function SmartFilterSheet({
   isOpen,
-  isRendered,
   onClose,
   category,
   onCategoryChange,
@@ -121,17 +121,79 @@ export function SmartFilterSheet({
 }: SmartFilterSheetProps) {
   const { isDark, colors } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const offscreenY = Math.max(windowHeight, 800);
+  const offscreenYRef = useRef(offscreenY);
+  offscreenYRef.current = offscreenY;
   const secondarySurfaceColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.045)';
 
-  const translateY = useRef(new Animated.Value(640)).current;
+  const [rendered, setRendered] = useState(isOpen);
+  const renderedRef = useRef(rendered);
+  renderedRef.current = rendered;
+  const translateY = useRef(new Animated.Value(offscreenY)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
+  const isClosingRef = useRef(false);
+  const hasStartedOpenRef = useRef(false);
 
-  const handleClose = () => {
+  const startOpenAnimation = useCallback(() => {
+    if (hasStartedOpenRef.current || isClosingRef.current) return;
+    hasStartedOpenRef.current = true;
+    translateY.stopAnimation();
+    overlayOpacity.stopAnimation();
     Animated.parallel([
-      Animated.timing(translateY, { toValue: 640, duration: 200, useNativeDriver: true }),
-      Animated.timing(overlayOpacity, { toValue: 0, duration: 200, useNativeDriver: true }),
-    ]).start(() => onClose());
-  };
+      Animated.spring(translateY, {
+        toValue: 0,
+        tension: 65,
+        friction: 11,
+        useNativeDriver: true,
+      }),
+      Animated.timing(overlayOpacity, {
+        toValue: 1,
+        duration: 240,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [overlayOpacity, translateY]);
+
+  const runCloseAnimation = useCallback(
+    (notifyParent: boolean) => {
+      if (isClosingRef.current) return;
+      isClosingRef.current = true;
+      translateY.stopAnimation();
+      overlayOpacity.stopAnimation();
+      Animated.parallel([
+        Animated.timing(translateY, {
+          toValue: offscreenYRef.current,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(overlayOpacity, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (!finished) {
+          isClosingRef.current = false;
+          return;
+        }
+        isClosingRef.current = false;
+        hasStartedOpenRef.current = false;
+        setRendered(false);
+        if (notifyParent) {
+          onClose();
+        }
+      });
+    },
+    [onClose, overlayOpacity, translateY],
+  );
+
+  const handleClose = useCallback(() => {
+    runCloseAnimation(true);
+  }, [runCloseAnimation]);
+
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
 
   const panResponder = useRef(
     PanResponder.create({
@@ -141,7 +203,7 @@ export function SmartFilterSheet({
         if (gestureState.dy > 0) translateY.setValue(gestureState.dy);
       },
       onPanResponderRelease: (_, gestureState) => {
-        if (gestureState.dy > 120 || gestureState.vy > 1.5) handleClose();
+        if (gestureState.dy > 120 || gestureState.vy > 1.5) handleCloseRef.current();
         else Animated.spring(translateY, { toValue: 0, useNativeDriver: true, tension: 110, friction: 14 }).start();
       },
     }),
@@ -149,14 +211,23 @@ export function SmartFilterSheet({
 
   useEffect(() => {
     if (isOpen) {
-      translateY.setValue(640);
+      isClosingRef.current = false;
+      hasStartedOpenRef.current = false;
+      translateY.stopAnimation();
+      overlayOpacity.stopAnimation();
+      translateY.setValue(offscreenYRef.current);
       overlayOpacity.setValue(0);
-      Animated.parallel([
-        Animated.spring(translateY, { toValue: 0, tension: 62, friction: 11, useNativeDriver: true }),
-        Animated.timing(overlayOpacity, { toValue: 1, duration: 260, useNativeDriver: true }),
-      ]).start();
+      setRendered(true);
+      const rafId = requestAnimationFrame(() => {
+        startOpenAnimation();
+      });
+      return () => cancelAnimationFrame(rafId);
     }
-  }, [isOpen, translateY, overlayOpacity]);
+
+    if (renderedRef.current && !isClosingRef.current) {
+      runCloseAnimation(false);
+    }
+  }, [isOpen, overlayOpacity, runCloseAnimation, startOpenAnimation, translateY]);
 
   const openDatePicker = (target: DateTarget) => {
     onActiveDateTargetChange(target);
@@ -183,8 +254,19 @@ export function SmartFilterSheet({
 
   const hasActiveFilters = activeFilterPills.length > 0;
 
+  if (!rendered) {
+    return null;
+  }
+
   return (
-    <Modal transparent statusBarTranslucent animationType="none" visible={isRendered} onRequestClose={handleClose}>
+    <Modal
+      transparent
+      statusBarTranslucent
+      animationType="none"
+      visible={rendered}
+      onShow={startOpenAnimation}
+      onRequestClose={handleClose}
+    >
       <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
       </Animated.View>
@@ -559,7 +641,7 @@ export function SmartFilterSheet({
         </Animated.View>
       </View>
 
-      {isRendered ? <AppAlertProvider priority={100} /> : null}
+      <AppAlertProvider priority={100} />
     </Modal>
   );
 }

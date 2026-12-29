@@ -138,6 +138,7 @@ const DEFAULT_CAR_SPEC: CarSpec = {
   lastAirFilterChangedOn: "05 Sep 2025",
   lastOilFilterChangedOn: "05 Sep 2025",
   lastAcFilterChangedOn: "Not set",
+  lastFuelFilterChangedOn: "Not set",
   lastSparkPlugsChangedOn: "Not set",
   lastBatteryChangedOn: "Not set",
   lastBrakePadsChangedOn: "05 Sep 2025",
@@ -187,6 +188,7 @@ function normalizeCarSpec(carSpec?: Partial<CarSpec> | null): CarSpec {
     lastAirFilterChangedOn: normalizeIndianDate(merged.lastAirFilterChangedOn),
     lastOilFilterChangedOn: normalizeIndianDate(merged.lastOilFilterChangedOn),
     lastAcFilterChangedOn: normalizeIndianDate(merged.lastAcFilterChangedOn),
+    lastFuelFilterChangedOn: normalizeIndianDate(merged.lastFuelFilterChangedOn),
     lastSparkPlugsChangedOn: normalizeIndianDate(
       merged.lastSparkPlugsChangedOn,
     ),

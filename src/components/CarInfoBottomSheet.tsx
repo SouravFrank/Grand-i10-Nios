@@ -102,6 +102,7 @@ const FIELD_ICONS: Partial<Record<CarSpecEditableFieldKey, keyof typeof Material
   lastAirFilterChangedOn: 'air-filter',
   lastOilFilterChangedOn: 'filter',
   lastAcFilterChangedOn: 'fan',
+  lastFuelFilterChangedOn: 'fuel',
   lastSparkPlugsChangedOn: 'flash',
   lastBatteryChangedOn: 'car-battery',
   lastBrakePadsChangedOn: 'car-brake-alert',
@@ -118,13 +119,14 @@ const HEALTH_EDITABLE_CONFIG: { key: CarSpecEditableFieldKey; label: string; int
   { key: 'lastEngineOilChangedOn', label: 'Engine Oil' },
   { key: 'lastBrakeFluidChangedOn', label: 'Brake Fluid' },
   { key: 'lastGearboxOilChangedOn', label: 'Gearbox Oil' },
-  { key: 'lastAirFilterChangedOn', label: 'Air Filter' },
-  { key: 'lastOilFilterChangedOn', label: 'Oil Filter' },
-  { key: 'lastAcFilterChangedOn', label: 'AC Filter' },
+  { key: 'lastAirFilterChangedOn', label: 'Engine air filter' },
+  { key: 'lastAcFilterChangedOn', label: 'Cabin air / AC filter' },
+  { key: 'lastOilFilterChangedOn', label: 'Engine oil filter' },
+  { key: 'lastFuelFilterChangedOn', label: 'Fuel filter' },
   { key: 'lastSparkPlugsChangedOn', label: 'Spark Plugs' },
   { key: 'lastBatteryChangedOn', label: 'Battery' },
   { key: 'lastBrakePadsChangedOn', label: 'Brake Pads' },
-  { key: 'lastWheelAlignmentOn', label: 'Wheel Alignment', intervalKm: 5000 },
+  { key: 'lastWheelAlignmentOn', label: 'Wheel Alignment', intervalKm: 10000 },
 ];
 
 const ON_ROAD_EDITABLE_CONFIG: { key: CarSpecEditableFieldKey; label: string }[] = [
@@ -226,9 +228,11 @@ const MAINTENANCE_INTERVALS_DAYS: Partial<Record<CarSpecEditableFieldKey, number
   lastAirFilterChangedOn: 365,
   lastOilFilterChangedOn: 365,
   lastAcFilterChangedOn: 365,
+  lastFuelFilterChangedOn: 1095,
   lastSparkPlugsChangedOn: 1095,
   lastBatteryChangedOn: 1095,
   lastBrakePadsChangedOn: 730,
+  lastWheelAlignmentOn: 365,
 };
 
 type TrafficLightColor = 'green' | 'yellow' | 'orange' | 'red';
@@ -296,44 +300,70 @@ function getTrafficLightStatus(
   return { color, hex, rgba, text: statusText, remainingDays };
 }
 
-const WHEEL_ALIGNMENT_INTERVAL_KM = 5000;
+const WHEEL_ALIGNMENT_CHECK_KM = 8000;
+const WHEEL_ALIGNMENT_INTERVAL_KM = 10000;
+
+const TRAFFIC_LIGHT_SEVERITY: Record<TrafficLightColor, number> = {
+  green: 0,
+  yellow: 1,
+  orange: 2,
+  red: 3,
+};
 
 function getWheelAlignmentStatus(
+  lastAlignmentDate: string,
   lastAlignmentOdometer: number | undefined,
   currentOdometer: number,
-): { color: TrafficLightColor; hex: string; rgba: string; text: string; remainingKm: number } | null {
-  if (lastAlignmentOdometer === undefined || lastAlignmentOdometer <= 0) {
-    return null;
+): { color: TrafficLightColor; hex: string; rgba: string; text: string; remainingKm?: number; remainingDays?: number } | null {
+  const timeStatus = getTrafficLightStatus(lastAlignmentDate, 'lastWheelAlignmentOn', false);
+
+  let kmStatus: { color: TrafficLightColor; hex: string; rgba: string; text: string; remainingKm: number } | null = null;
+  if (lastAlignmentOdometer !== undefined && lastAlignmentOdometer > 0) {
+    const kmDriven = currentOdometer - lastAlignmentOdometer;
+    const remainingKm = WHEEL_ALIGNMENT_INTERVAL_KM - kmDriven;
+    const soonThresholdKm = WHEEL_ALIGNMENT_INTERVAL_KM - WHEEL_ALIGNMENT_CHECK_KM;
+
+    let color: TrafficLightColor = 'green';
+    let hex = '#10B981';
+    let rgba = 'rgba(16, 185, 129, 0.14)';
+
+    if (remainingKm <= 0) {
+      color = 'red';
+      hex = '#EF4444';
+      rgba = 'rgba(239, 68, 68, 0.14)';
+    } else if (remainingKm <= soonThresholdKm / 2) {
+      color = 'orange';
+      hex = '#F97316';
+      rgba = 'rgba(249, 115, 22, 0.14)';
+    } else if (remainingKm <= soonThresholdKm) {
+      color = 'yellow';
+      hex = '#EAB308';
+      rgba = 'rgba(234, 179, 8, 0.14)';
+    }
+
+    const statusText =
+      remainingKm < 0
+        ? `Overdue ${Math.abs(remainingKm).toLocaleString()} km`
+        : remainingKm === 0
+          ? 'Due now'
+          : `${remainingKm.toLocaleString()} km left`;
+
+    kmStatus = { color, hex, rgba, text: statusText, remainingKm };
   }
-  const kmDriven = currentOdometer - lastAlignmentOdometer;
-  const remainingKm = WHEEL_ALIGNMENT_INTERVAL_KM - kmDriven;
 
-  let color: TrafficLightColor = 'green';
-  let hex = '#10B981';
-  let rgba = 'rgba(16, 185, 129, 0.14)';
+  if (!kmStatus) return timeStatus;
+  if (!timeStatus) return kmStatus;
 
-  if (remainingKm <= 0) {
-    color = 'red';
-    hex = '#EF4444';
-    rgba = 'rgba(239, 68, 68, 0.14)';
-  } else if (remainingKm <= 500) {
-    color = 'orange';
-    hex = '#F97316';
-    rgba = 'rgba(249, 115, 22, 0.14)';
-  } else if (remainingKm <= 1500) {
-    color = 'yellow';
-    hex = '#EAB308';
-    rgba = 'rgba(234, 179, 8, 0.14)';
+  const kmSeverity = TRAFFIC_LIGHT_SEVERITY[kmStatus.color];
+  const timeSeverity = TRAFFIC_LIGHT_SEVERITY[timeStatus.color];
+  if (kmSeverity !== timeSeverity) {
+    return kmSeverity > timeSeverity ? kmStatus : timeStatus;
   }
 
-  const statusText =
-    remainingKm < 0
-      ? `Overdue ${Math.abs(remainingKm).toLocaleString()} km`
-      : remainingKm === 0
-        ? 'Due now'
-        : `${remainingKm.toLocaleString()} km left`;
-
-  return { color, hex, rgba, text: statusText, remainingKm };
+  // Same urgency band: show whichever limit (10,000 km vs 1 year) is closer.
+  const kmRatio = kmStatus.remainingKm / WHEEL_ALIGNMENT_INTERVAL_KM;
+  const timeRatio = timeStatus.remainingDays / (MAINTENANCE_INTERVALS_DAYS.lastWheelAlignmentOn ?? 365);
+  return kmRatio <= timeRatio ? kmStatus : timeStatus;
 }
 
 function pairItems<T>(items: T[]): T[][] {
@@ -523,7 +553,7 @@ export function CarInfoBottomSheet({
     for (const item of HEALTH_EDITABLE_CONFIG) {
       const status =
         item.key === 'lastWheelAlignmentOn'
-          ? getWheelAlignmentStatus(carSpec.lastWheelAlignmentOdometer, lastOdometer)
+          ? getWheelAlignmentStatus(carSpec.lastWheelAlignmentOn, carSpec.lastWheelAlignmentOdometer, lastOdometer)
           : getTrafficLightStatus(carSpec[item.key], item.key, false);
       if (!status) continue;
       if (status.color === 'red') overdue += 1;
@@ -609,7 +639,11 @@ export function CarInfoBottomSheet({
     setActiveField(field);
     setDraftDate(parseExistingDate(carSpec[field]));
     setDraftCost('');
-    setDraftOdometer(String(lastOdometer));
+    const initialOdometer =
+      field === 'lastWheelAlignmentOn' && carSpec.lastWheelAlignmentOdometer > 0
+        ? carSpec.lastWheelAlignmentOdometer
+        : lastOdometer;
+    setDraftOdometer(String(initialOdometer));
     setShowDatePicker(false);
   };
 
@@ -628,21 +662,29 @@ export function CarInfoBottomSheet({
     );
     if (!config) return;
 
-    if (carSpec[activeField] === nextValue) {
-      cancelEdit();
-      return;
-    }
-
+    const isWheelAlignmentField = activeField === 'lastWheelAlignmentOn';
     const trimmedCost = draftCost.trim();
     const parsedCost = trimmedCost ? Number(trimmedCost) : 0;
-    const parsedOdometer = Number(draftOdometer);
+    const parsedOdometer = isWheelAlignmentField ? Number(draftOdometer) : lastOdometer;
 
     if (!Number.isFinite(parsedCost) || parsedCost < 0) {
       AppAlert.alert('Invalid cost', 'Enter a valid non-negative cost (0 if no amount was paid).');
       return;
     }
-    if (!Number.isFinite(parsedOdometer) || parsedOdometer <= 0) {
-      AppAlert.alert('Invalid odometer', 'Enter a valid odometer reading.');
+
+    const dateUnchanged = carSpec[activeField] === nextValue;
+    const wheelAlignmentOdoChanged =
+      isWheelAlignmentField &&
+      Number.isFinite(parsedOdometer) &&
+      parsedOdometer !== carSpec.lastWheelAlignmentOdometer;
+    const willLogPaidEntry = parsedCost > 0;
+
+    if (dateUnchanged && !wheelAlignmentOdoChanged && !willLogPaidEntry) {
+      cancelEdit();
+      return;
+    }
+    if (isWheelAlignmentField && (!Number.isFinite(parsedOdometer) || parsedOdometer <= 0)) {
+      AppAlert.alert('Invalid odometer', 'Enter a valid odometer reading for wheel alignment.');
       return;
     }
 
@@ -659,7 +701,7 @@ export function CarInfoBottomSheet({
       value: nextValue,
       odometer: parsedOdometer,
       cost: parsedCost,
-      wheelAlignmentOdometer: activeField === 'lastWheelAlignmentOn' ? parsedOdometer : undefined,
+      wheelAlignmentOdometer: isWheelAlignmentField ? parsedOdometer : undefined,
       entryDate,
     });
     cancelEdit();
@@ -910,7 +952,7 @@ export function CarInfoBottomSheet({
                   const isActive = row.key === activeField;
                   const isWheelAlignment = row.key === 'lastWheelAlignmentOn';
                   const status = isWheelAlignment
-                    ? getWheelAlignmentStatus(carSpec.lastWheelAlignmentOdometer, lastOdometer)
+                    ? getWheelAlignmentStatus(carSpec.lastWheelAlignmentOn, carSpec.lastWheelAlignmentOdometer, lastOdometer)
                     : getTrafficLightStatus(row.value, row.key as CarSpecEditableFieldKey, activeTab === 'on_road');
                   const viewKey = activeTab === 'on_road' ? getGalleryKeyForSpecField(row.key as CarSpecEditableFieldKey) : null;
                   const fieldIcon = FIELD_ICONS[row.key as CarSpecEditableFieldKey] ?? 'calendar';
@@ -977,6 +1019,11 @@ export function CarInfoBottomSheet({
                         <Text style={[styles.rowValue, { color: colors.textPrimary }]} numberOfLines={1}>
                           {row.value}
                         </Text>
+                        {isWheelAlignment && carSpec.lastWheelAlignmentOdometer > 0 && (
+                          <Text style={[styles.alignmentOdoCaption, { color: colors.textSecondary }]} numberOfLines={1}>
+                            At {carSpec.lastWheelAlignmentOdometer.toLocaleString()} km
+                          </Text>
+                        )}
                         {status && (
                           <View style={[styles.statusPill, { backgroundColor: status.rgba }]}>
                             <View style={[styles.statusDot, { backgroundColor: status.hex }]} />
@@ -1041,11 +1088,13 @@ export function CarInfoBottomSheet({
                             </View>
                           )}
 
-                          <OdometerDigitInput
-                            label="Odometer Snapshot (km)"
-                            value={draftOdometer}
-                            onChangeText={setDraftOdometer}
-                          />
+                          {isWheelAlignment && (
+                            <OdometerDigitInput
+                              label="Alignment Odometer (km)"
+                              value={draftOdometer}
+                              onChangeText={setDraftOdometer}
+                            />
+                          )}
 
                           <AppTextField
                             label="Cost (₹)"
@@ -1406,6 +1455,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   rowValue: { fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
+  alignmentOdoCaption: { fontSize: 11, fontWeight: '600', marginTop: 1 },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
