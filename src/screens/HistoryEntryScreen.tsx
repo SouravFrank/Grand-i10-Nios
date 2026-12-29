@@ -2,6 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import {
@@ -11,12 +12,14 @@ import {
   View,
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { z } from 'zod';
 
 import { AppAlert } from '@/components/AppAlert';
 import { FastagBrandIcon } from '@/components/FastagBrandIcon';
-import { PrimaryButton } from '@/components/PrimaryButton';
-import { ScreenContainer } from '@/components/ScreenContainer';
+import { GradientActionButton } from '@/components/GradientActionButton';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { ALLOWED_USERS } from '@/constants/users';
 import type { AppStackParamList } from '@/navigation/types';
 import { AnnualPassFormSection } from '@/screens/HistoryEntry/components/AnnualPassFormSection';
@@ -35,6 +38,10 @@ type Props = NativeStackScreenProps<AppStackParamList, 'HistoryEntryModal'>;
 type EntryCategory = 'trip' | 'fuel' | 'parking' | 'fasttag' | 'annual_pass';
 
 const GRAND_I10_NIOS_TANK_CAPACITY_LITERS = 37;
+const USER_COLORS: Record<string, string> = {
+  ayan: '#3B82F6',
+  sourav: '#8B5CF6',
+};
 
 const baseSchema = z.object({
   entryDate: z.date(),
@@ -52,13 +59,20 @@ const tripSchema = baseSchema.extend({
   }
 });
 const fuelSchema = baseSchema.extend({
-  category: z.literal('fuel'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), fuelAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'), fuelLiters: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Liters must be positive.'),
+  category: z.literal('fuel'),
+  odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
+  fuelAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'),
+  fuelLiters: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Liters must be positive.'),
 }).superRefine((data, context) => {
   const liters = Number(data.fuelLiters);
   if (Number.isFinite(liters) && liters > GRAND_I10_NIOS_TANK_CAPACITY_LITERS) context.addIssue({ code: z.ZodIssueCode.custom, message: `Cannot exceed ${GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L.`, path: ['fuelLiters'] });
 });
 const parkingSchema = baseSchema.extend({
-  category: z.literal('parking'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), parkingAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'), parkingLocation: z.string().trim().min(1, 'Required.'), isSharedTrip: z.boolean(),
+  category: z.literal('parking'),
+  odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
+  parkingAmount: z.string().trim().min(1, 'Required.').refine((value) => Number(value) > 0, 'Amount must be positive.'),
+  parkingLocation: z.string().trim().min(1, 'Required.'),
+  isSharedTrip: z.boolean(),
 });
 const fasttagSchema = baseSchema.extend({
   category: z.literal('fasttag'),
@@ -82,10 +96,16 @@ const fasttagSchema = baseSchema.extend({
   }
 });
 const annualPassSchema = baseSchema.extend({
-  category: z.literal('annual_pass'), odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'), annualPassType: z.enum(['purchase', 'deduction']), passAmount: z.string().trim().optional(), passExpiryDate: z.date().optional(), passMaxTrips: z.string().trim().optional(), passCrossings: z.string().trim().optional(), passTollValue: z.string().trim().optional(), isSharedTrip: z.boolean(),
+  category: z.literal('annual_pass'),
+  odometer: z.string().trim().min(1, 'Required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
+  annualPassType: z.enum(['purchase', 'deduction']),
+  passAmount: z.string().trim().optional(),
+  passExpiryDate: z.date().optional(),
+  passMaxTrips: z.string().trim().optional(),
+  passCrossings: z.string().trim().optional(),
+  passTollValue: z.string().trim().optional(),
+  isSharedTrip: z.boolean(),
 }).superRefine((data, context) => {
-  // Only the fields visible for the selected record type are validated, so a
-  // hidden field can never silently block the save.
   if (data.annualPassType === 'purchase') {
     if (!data.passAmount || Number.isNaN(Number(data.passAmount)) || Number(data.passAmount) <= 0) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Amount must be positive.', path: ['passAmount'] });
     if (!data.passExpiryDate) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Expiry date is required.', path: ['passExpiryDate'] });
@@ -147,7 +167,6 @@ function getHistoryFormDefaults(category: EntryCategory, entryDate: Date, ownerI
         category: 'annual_pass',
         odometer,
         annualPassType: 'purchase',
-        // NHAI FASTag Annual Pass: ₹3,000 · 200 crossings · 1 year validity.
         passAmount: '3000',
         passExpiryDate: dayjs().add(1, 'year').toDate(),
         passMaxTrips: '200',
@@ -158,21 +177,24 @@ function getHistoryFormDefaults(category: EntryCategory, entryDate: Date, ownerI
   }
 }
 
-const CATEGORY_CONFIG: Record<EntryCategory, { label: string; icon: keyof typeof MaterialIcons.glyphMap; color: string }> = {
-  trip: { label: 'trip', icon: 'route', color: '#0EA5E9' },
-  fuel: { label: 'fuel', icon: 'local-gas-station', color: '#F59E0B' },
-  parking: { label: 'parking', icon: 'local-parking', color: '#22C55E' },
-  fasttag: { label: 'fasttag', icon: 'toll', color: '#F97316' },
-  annual_pass: { label: 'annual pass', icon: 'card-membership', color: '#6366F1' },
+const CATEGORY_CONFIG: Record<
+  EntryCategory,
+  { label: string; icon: keyof typeof MaterialIcons.glyphMap; color: string; deep: string }
+> = {
+  trip: { label: 'Trip', icon: 'route', color: '#0EA5E9', deep: '#0284C7' },
+  fuel: { label: 'Fuel', icon: 'local-gas-station', color: '#F59E0B', deep: '#D97706' },
+  parking: { label: 'Parking', icon: 'local-parking', color: '#10B981', deep: '#059669' },
+  fasttag: { label: 'FASTag', icon: 'toll', color: '#F97316', deep: '#EA580C' },
+  annual_pass: { label: 'Annual Pass', icon: 'card-membership', color: '#6366F1', deep: '#4F46E5' },
 };
 
 export function HistoryEntryScreen({ navigation }: Props) {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const lastOdometer = useAppStore((state) => state.lastOdometerValue);
   const currentUser = useAppStore((state) => state.currentUser);
   const addEntryOfflineFirst = useAppStore((state) => state.addEntryOfflineFirst);
   const entries = useAppStore((state) => state.entries);
-  const orbTone = isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)';
   const [entryDate, setEntryDate] = useState(() => new Date());
   const [isDatePickerVisible, setIsDatePickerVisible] = useState(false);
 
@@ -182,11 +204,13 @@ export function HistoryEntryScreen({ navigation }: Props) {
   );
 
   const { control, handleSubmit, setValue, watch, reset, formState: { errors, isSubmitting } } = useForm<HistoryForm>({
-    resolver: zodResolver(historyFormSchema), defaultValues,
+    resolver: zodResolver(historyFormSchema),
+    defaultValues,
   });
 
   const category = watch('category');
   const selectedOwnerId = watch('ownerId');
+  const activeConfig = CATEGORY_CONFIG[category];
 
   useEffect(() => {
     if (currentUser && !selectedOwnerId) setValue('ownerId', currentUser.id, { shouldDirty: false, shouldValidate: true });
@@ -209,7 +233,7 @@ export function HistoryEntryScreen({ navigation }: Props) {
     if (!currentUser) return AppAlert.alert('Session expired', 'Please login again.');
     const selectedOwner = ALLOWED_USERS.find((user) => user.id === values.ownerId);
     if (!selectedOwner) return AppAlert.alert('Invalid owner', 'Select who owns this entry.');
-    
+
     const entryTime = values.entryDate.getTime();
     try {
       if (values.category === 'trip') {
@@ -259,9 +283,6 @@ export function HistoryEntryScreen({ navigation }: Props) {
             createdAt: entryTime,
           });
         } else {
-          // Attribute the deduction to the pass that was active on the entry
-          // date (latest purchase at or before it). Unlinked deductions still
-          // count toward a pass purchased on/after the crossing date.
           const activePass = entries
             .filter((entry) => entry.type === 'expense' && entry.expenseCategory === 'annual_pass_purchase' && entry.createdAt <= entryTime)
             .sort((a, b) => b.createdAt - a.createdAt)[0];
@@ -290,135 +311,265 @@ export function HistoryEntryScreen({ navigation }: Props) {
   });
 
   return (
-    <ScreenContainer>
-      <KeyboardAwareScrollView style={styles.keyboardContainer} contentContainerStyle={styles.scrollContent} keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} enableOnAndroid={true} enableAutomaticScroll={true} extraScrollHeight={120}>
-        <View style={[styles.scrollContent, styles.container]}>
-          <View pointerEvents="none" style={[styles.orbTop, { backgroundColor: orbTone }]} />
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['left', 'right', 'top']}>
+      <View style={styles.screenRoot}>
+        {/* Animated liquid orbs + subtle category wash */}
+        <LiquidOrbsBackground primaryColor={activeConfig.color} />
+        <LinearGradient
+          pointerEvents="none"
+          colors={[`${activeConfig.color}${isDark ? '22' : '18'}`, 'transparent']}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={styles.topWash}
+        />
 
-          {/* Clean, borderless Header Card */}
-          <View style={[styles.headerCard, { backgroundColor: colors.card }]}>
-            <View style={styles.headerRow}>
-              <Pressable onPress={() => navigation.goBack()} style={[styles.backButton, { backgroundColor: colors.backgroundSecondary }]}>
-                <MaterialIcons name="arrow-back" size={20} color={colors.textPrimary} />
-              </Pressable>
+        {/* Fixed Top Header Bar */}
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.backButton,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <MaterialIcons name="arrow-back" size={20} color={colors.textPrimary} />
+          </Pressable>
 
-              <View style={styles.headerCopy}>
-                <Text style={[styles.headerEyebrow, { color: colors.textSecondary }]}>HISTORY ENTRY</Text>
-                <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>Add Record</Text>
-              </View>
-
-              <View style={[styles.headerIcon, { backgroundColor: colors.textPrimary }]}>
-                <MaterialIcons name="history" size={20} color={colors.background} />
-              </View>
-            </View>
+          <View style={styles.topBarCenter}>
+            <Text style={[styles.eyebrow, { color: activeConfig.color }]}>HISTORY ENTRY</Text>
+            <Text style={[styles.screenTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+              Add Record
+            </Text>
           </View>
 
-          <View style={[styles.formCard, { backgroundColor: colors.card }]}>
-            <View style={styles.fieldsGroup}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Entry Category</Text>
-              <View style={styles.categoryGrid}>
-                {(Object.keys(CATEGORY_CONFIG) as EntryCategory[]).map((cat) => {
-                  const config = CATEGORY_CONFIG[cat];
-                  const active = category === cat;
-                  const isFasttagCat = cat === 'fasttag';
-                  return (
-                    <Pressable
-                      key={cat}
-                      onPress={() => handleCategoryChange(cat)}
+          <View
+            style={[
+              styles.headerBadge,
+              { backgroundColor: `${activeConfig.color}1A`, borderColor: `${activeConfig.color}33` },
+            ]}
+          >
+            {category === 'fasttag' ? (
+              <FastagBrandIcon size={22} />
+            ) : (
+              <MaterialIcons name={activeConfig.icon} size={20} color={activeConfig.color} />
+            )}
+          </View>
+        </View>
+
+        <KeyboardAwareScrollView
+          style={styles.keyboardContainer}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 16) + 92 },
+          ]}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          enableOnAndroid
+          enableAutomaticScroll
+          extraScrollHeight={96}
+        >
+          {/* ── Category Picker ── */}
+          <Animated.View
+            entering={FadeInDown.duration(240).springify().damping(18)}
+            style={styles.sectionBlock}
+          >
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Category</Text>
+            <View style={styles.categoryGrid}>
+              {(Object.keys(CATEGORY_CONFIG) as EntryCategory[]).map((cat) => {
+                const config = CATEGORY_CONFIG[cat];
+                const active = category === cat;
+                const isFasttagCat = cat === 'fasttag';
+
+                return (
+                  <Pressable
+                    key={cat}
+                    onPress={() => handleCategoryChange(cat)}
+                    style={({ pressed }) => [
+                      styles.categoryChip,
+                      {
+                        backgroundColor: active ? `${config.color}1A` : colors.card,
+                        borderColor: active ? config.color : colors.border,
+                        transform: [{ scale: pressed ? 0.96 : 1 }],
+                      },
+                    ]}
+                  >
+                    <View
                       style={[
-                        styles.categoryOption,
-                        { backgroundColor: active ? `${config.color}15` : colors.backgroundSecondary },
-                      ]}>
+                        styles.categoryChipIcon,
+                        {
+                          backgroundColor: isFasttagCat
+                            ? active
+                              ? '#FFFFFF'
+                              : `${config.color}14`
+                            : active
+                              ? config.color
+                              : `${config.color}18`,
+                        },
+                      ]}
+                    >
                       {isFasttagCat ? (
-                        <FastagBrandIcon size={24} color={active ? config.color : colors.textSecondary} />
+                        <FastagBrandIcon size={18} />
                       ) : (
-                        <MaterialIcons name={config.icon} size={24} color={active ? config.color : colors.textSecondary} />
-                      )}
-                      <Text style={[styles.categoryLabel, { color: active ? config.color : colors.textPrimary }]}>
-                        {config.label}
-                      </Text>
-                      {active && <MaterialIcons name="check-circle" size={16} color={config.color} style={styles.categoryCheck} />}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={styles.fieldsGroup}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Entry Date</Text>
-              <Pressable
-                onPress={() => setIsDatePickerVisible(true)}
-                style={[styles.dateButton, { backgroundColor: colors.backgroundSecondary }]}>
-                <MaterialIcons name="event" size={20} color={colors.primary} />
-                <View style={styles.dateCopy}>
-                  <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>Recorded on</Text>
-                  <Text style={[styles.dateValue, { color: colors.textPrimary }]}>
-                    {dayjs(entryDate).format(INDIA_DATE_FORMAT)}
-                  </Text>
-                </View>
-              </Pressable>
-              {isDatePickerVisible && (
-                <DateTimePicker
-                  value={entryDate}
-                  mode="date"
-                  accentColor={Platform.OS === 'ios' ? colors.textPrimary : (isDark ? '#60A5FA' : '#2563EB')}
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  maximumDate={new Date()}
-                  onChange={handleDatePickerChange}
-                  positiveButton={Platform.OS === 'android' ? { label: 'OK', textColor: isDark ? '#60A5FA' : '#2563EB' } : undefined}
-                  negativeButton={Platform.OS === 'android' ? { label: 'Cancel', textColor: isDark ? '#94A3B8' : '#64748B' } : undefined}
-                  textColor={Platform.OS === 'ios' ? colors.textPrimary : undefined}
-                  themeVariant={isDark ? 'dark' : 'light'}
-                />
-              )}
-            </View>
-
-            <View style={styles.fieldsGroup}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Owner / Payer</Text>
-              <View style={styles.payerGrid}>
-                {ALLOWED_USERS.map((user) => {
-                  const active = selectedOwnerId === user.id;
-                  const isCurrentUser = currentUser?.id === user.id;
-                  // Map brand colors to users logically
-                  const userColor = user.name.toLowerCase() === 'ayan' ? '#3B82F6' : (user.name.toLowerCase() === 'sourav' ? '#8B5CF6' : colors.primary);
-                  return (
-                    <Pressable
-                      key={user.id}
-                      onPress={() => setValue('ownerId', user.id, { shouldValidate: true, shouldDirty: true })}
-                      style={[
-                        styles.payerOption,
-                        { backgroundColor: active ? `${userColor}15` : colors.backgroundSecondary },
-                      ]}>
-                      <View style={styles.payerOptionHead}>
-                        <Text style={[styles.payerName, { color: active ? userColor : colors.textPrimary }]}>{user.name}</Text>
                         <MaterialIcons
-                          name={active ? 'radio-button-checked' : 'radio-button-unchecked'}
-                          size={20}
-                          color={active ? userColor : colors.textSecondary}
+                          name={config.icon}
+                          size={15}
+                          color={active ? '#FFFFFF' : config.color}
                         />
-                      </View>
-                      <Text style={[styles.payerMeta, { color: active ? userColor : colors.textSecondary }]}>
-                        {isCurrentUser ? 'Logged in user' : 'Select owner'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {errors.ownerId && <Text style={styles.selectionError}>{errors.ownerId.message}</Text>}
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.categoryChipText,
+                        { color: active ? config.color : colors.textPrimary },
+                      ]}
+                    >
+                      {config.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
+          </Animated.View>
 
+          {/* ── Entry Date ── */}
+          <Animated.View
+            entering={FadeInDown.delay(40).duration(240).springify().damping(18)}
+            style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <Pressable
+              onPress={() => setIsDatePickerVisible(true)}
+              style={styles.dateButton}
+            >
+              <View style={[styles.iconWrap, { backgroundColor: `${activeConfig.color}1A` }]}>
+                <MaterialIcons name="calendar-today" size={16} color={activeConfig.color} />
+              </View>
+              <View style={styles.dateCopy}>
+                <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>Entry Date</Text>
+                <Text style={[styles.dateValue, { color: colors.textPrimary }]}>
+                  {dayjs(entryDate).format(INDIA_DATE_FORMAT)}
+                </Text>
+              </View>
+              <MaterialIcons name="chevron-right" size={20} color={colors.textSecondary} />
+            </Pressable>
+            {isDatePickerVisible && (
+              <DateTimePicker
+                value={entryDate}
+                mode="date"
+                accentColor={Platform.OS === 'ios' ? colors.textPrimary : (isDark ? '#60A5FA' : '#2563EB')}
+                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                maximumDate={new Date()}
+                onChange={handleDatePickerChange}
+                positiveButton={Platform.OS === 'android' ? { label: 'OK', textColor: isDark ? '#60A5FA' : '#2563EB' } : undefined}
+                negativeButton={Platform.OS === 'android' ? { label: 'Cancel', textColor: isDark ? '#94A3B8' : '#64748B' } : undefined}
+                textColor={Platform.OS === 'ios' ? colors.textPrimary : undefined}
+                themeVariant={isDark ? 'dark' : 'light'}
+              />
+            )}
+          </Animated.View>
+
+          {/* ── Owner / Payer ── */}
+          <Animated.View
+            entering={FadeInDown.delay(75).duration(240).springify().damping(18)}
+            style={styles.sectionBlock}
+          >
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Owner / Payer</Text>
+            <View style={styles.payerGrid}>
+              {ALLOWED_USERS.map((user) => {
+                const active = selectedOwnerId === user.id;
+                const isCurrentUser = currentUser?.id === user.id;
+                const userColor = USER_COLORS[user.name.toLowerCase()] ?? activeConfig.color;
+                const initial = user.name.trim().charAt(0).toUpperCase();
+
+                return (
+                  <Pressable
+                    key={user.id}
+                    onPress={() => setValue('ownerId', user.id, { shouldValidate: true, shouldDirty: true })}
+                    style={({ pressed }) => [
+                      styles.payerOption,
+                      {
+                        backgroundColor: active ? `${userColor}14` : colors.card,
+                        borderColor: active ? userColor : colors.border,
+                        transform: [{ scale: pressed ? 0.97 : 1 }],
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.payerAvatar,
+                        { backgroundColor: active ? userColor : colors.backgroundSecondary },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.payerAvatarText,
+                          { color: active ? '#FFFFFF' : colors.textSecondary },
+                        ]}
+                      >
+                        {initial}
+                      </Text>
+                    </View>
+                    <View style={styles.payerCopy}>
+                      <Text
+                        style={[
+                          styles.payerName,
+                          { color: active ? userColor : colors.textPrimary },
+                        ]}
+                      >
+                        {user.name}
+                      </Text>
+                      <Text style={[styles.payerMeta, { color: colors.textSecondary }]}>
+                        {isCurrentUser ? 'You' : 'Co-owner'}
+                      </Text>
+                    </View>
+                    {active && <MaterialIcons name="check-circle" size={18} color={userColor} />}
+                  </Pressable>
+                );
+              })}
+            </View>
+            {errors.ownerId && <Text style={styles.selectionError}>{errors.ownerId.message}</Text>}
+          </Animated.View>
+
+          {/* ── Category-Specific Details Card ── */}
+          <Animated.View
+            key={category}
+            entering={FadeInDown.duration(220).springify().damping(18)}
+            layout={LinearTransition.springify().damping(22)}
+            style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
             {category === 'trip' && <TripFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} isDark={isDark} colors={colors} />}
             {category === 'fuel' && <FuelFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} isDark={isDark} colors={colors} />}
             {category === 'parking' && <ParkingFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} isDark={isDark} colors={colors} />}
             {category === 'fasttag' && <FastagFormSection control={control as never} errors={errors} lastOdometer={lastOdometer} isDark={isDark} colors={colors} />}
             {category === 'annual_pass' && <AnnualPassFormSection control={control as never} errors={errors} isDark={isDark} colors={colors} />}
+          </Animated.View>
+        </KeyboardAwareScrollView>
 
-            <View style={styles.actionRow}>
-              <PrimaryButton label={`SAVE ${CATEGORY_CONFIG[category].label.toUpperCase()} ENTRY`} onPress={onSubmit} loading={isSubmitting} style={styles.primaryAction} />
-            </View>
-          </View>
+        {/* ── Pinned Footer Action Bar ── */}
+        <View
+          style={[
+            styles.footerBar,
+            {
+              backgroundColor: colors.background,
+              borderTopColor: colors.border,
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
+          <GradientActionButton
+            label={`SAVE ${activeConfig.label.toUpperCase()}`}
+            onPress={onSubmit}
+            loading={isSubmitting}
+            accent={activeConfig.color}
+            accentDeep={activeConfig.deep}
+          />
         </View>
-      </KeyboardAwareScrollView>
-    </ScreenContainer>
+      </View>
+    </SafeAreaView>
   );
 }
