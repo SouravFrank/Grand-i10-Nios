@@ -88,10 +88,10 @@ const TAB_CONFIG: Array<{
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
   accent: string;
 }> = [
-  { key: 'health', label: 'Health', icon: 'heart-pulse', accent: '#10B981' },
-  { key: 'on_road', label: 'On Road', icon: 'shield-car', accent: '#F97316' },
-  { key: 'identity', label: 'Identity', icon: 'card-account-details', accent: '#0D9488' },
-];
+    { key: 'health', label: 'Health', icon: 'heart-pulse', accent: '#10B981' },
+    { key: 'on_road', label: 'On Road', icon: 'shield-car', accent: '#F97316' },
+    { key: 'identity', label: 'Identity', icon: 'card-account-details', accent: '#0D9488' },
+  ];
 
 const FIELD_ICONS: Partial<Record<CarSpecEditableFieldKey, keyof typeof MaterialCommunityIcons.glyphMap>> = {
   lastMaintenanceDate: 'wrench',
@@ -1118,7 +1118,7 @@ export function CarInfoBottomSheet({
                     DOCUMENT GALLERY
                   </Text>
                   <Text style={[styles.sectionHint, { color: colors.textSecondary }]}>
-                    Tap to open
+                    Tap cards to open
                   </Text>
                 </View>
 
