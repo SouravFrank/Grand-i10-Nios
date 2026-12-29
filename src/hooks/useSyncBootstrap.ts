@@ -12,7 +12,6 @@ export function useSyncBootstrap() {
   const setSyncOutcome = useAppStore((state) => state.setSyncOutcome);
   const isHydrated = useAppStore((state) => state.isHydrated);
   const runIntegrityCheck = useAppStore((state) => state.runIntegrityCheck);
-  const ensureDemoData = useAppStore((state) => state.ensureDemoData);
   const bootstrapAuth = useAppStore((state) => state.bootstrapAuth);
 
   useEffect(() => {
@@ -28,10 +27,6 @@ export function useSyncBootstrap() {
         syncLog('bootstrap_step_start', { step: 'runIntegrityCheck' });
         await runIntegrityCheck();
         syncLog('bootstrap_step_done', { step: 'runIntegrityCheck' });
-
-        syncLog('bootstrap_step_start', { step: 'ensureDemoData' });
-        await ensureDemoData();
-        syncLog('bootstrap_step_done', { step: 'ensureDemoData' });
 
         syncLog('bootstrap_step_start', { step: 'bootstrapAuth' });
         await bootstrapAuth();
@@ -89,5 +84,5 @@ export function useSyncBootstrap() {
       isMounted = false;
       unsubscribe();
     };
-  }, [bootstrapAuth, ensureDemoData, isHydrated, runIntegrityCheck, setNetworkStatus, setSyncOutcome]);
+  }, [bootstrapAuth, isHydrated, runIntegrityCheck, setNetworkStatus, setSyncOutcome]);
 }

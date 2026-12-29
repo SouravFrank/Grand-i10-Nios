@@ -1614,7 +1614,10 @@ export const useAppStore = create<AppState>()(
         settledReportMonths: state.settledReportMonths,
       }),
       merge: (persistedState, currentState) => {
-        const typedPersistedState = (persistedState as Partial<AppState>) ?? {};
+        if (!persistedState) {
+          return currentState;
+        }
+        const typedPersistedState = persistedState as Partial<AppState>;
         const persistedCarSpec = typedPersistedState.carSpec;
         return {
           ...currentState,
@@ -1622,7 +1625,8 @@ export const useAppStore = create<AppState>()(
           carSpec: normalizeCarSpec(persistedCarSpec),
           carSpecDirty:
             Boolean(typedPersistedState.carSpecDirty) ||
-            requiresCarSpecNormalization(persistedCarSpec),
+            (persistedCarSpec !== undefined &&
+              requiresCarSpecNormalization(persistedCarSpec)),
           lastSyncedCarSpec: typedPersistedState.lastSyncedCarSpec ?? null,
           reportMileageByMonth: typedPersistedState.reportMileageByMonth ?? {},
           settledReportMonths: typedPersistedState.settledReportMonths ?? {},

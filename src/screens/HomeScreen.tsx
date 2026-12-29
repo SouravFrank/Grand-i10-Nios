@@ -92,7 +92,10 @@ export function HomeScreen({ navigation }: Props) {
     }
     updateCarSpec(updates);
 
-    if (!currentUser) {
+    // Only log a carEntries/timeline record when a positive amount was paid.
+    // Zero-cost updates (e.g. correcting dates or expiries) only update carMeta/carSpec.
+    const hasPositiveCost = typeof cost === 'number' && Number.isFinite(cost) && cost > 0;
+    if (!currentUser || !hasPositiveCost) {
       void runSyncCycle();
       return;
     }

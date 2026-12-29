@@ -633,11 +633,12 @@ export function CarInfoBottomSheet({
       return;
     }
 
-    const parsedCost = draftCost.trim() ? Number(draftCost) : NaN;
+    const trimmedCost = draftCost.trim();
+    const parsedCost = trimmedCost ? Number(trimmedCost) : 0;
     const parsedOdometer = Number(draftOdometer);
 
-    if (Number.isNaN(parsedCost) || parsedCost < 0) {
-      AppAlert.alert('Invalid cost', 'Cost must be provided for spec update entries.');
+    if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+      AppAlert.alert('Invalid cost', 'Enter a valid non-negative cost (0 if no amount was paid).');
       return;
     }
     if (!Number.isFinite(parsedOdometer) || parsedOdometer <= 0) {
@@ -657,7 +658,7 @@ export function CarInfoBottomSheet({
       previousValue: carSpec[activeField],
       value: nextValue,
       odometer: parsedOdometer,
-      cost: Number.isFinite(parsedCost) ? parsedCost : undefined,
+      cost: parsedCost,
       wheelAlignmentOdometer: activeField === 'lastWheelAlignmentOn' ? parsedOdometer : undefined,
       entryDate,
     });
@@ -1051,7 +1052,7 @@ export function CarInfoBottomSheet({
                             value={draftCost}
                             onChangeText={setDraftCost}
                             keyboardType="decimal-pad"
-                            placeholder="e.g. 1200"
+                            placeholder="0 (timeline entry added if > 0)"
                           />
 
                           {viewKey && (
