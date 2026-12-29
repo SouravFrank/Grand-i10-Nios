@@ -14,6 +14,7 @@ import {
   pushCarSpecFieldsToRealtimeDb,
   pushCarSpecToRealtimeDb,
   pushEntryToRealtimeDb,
+  stableJsonStringify,
 } from "@/services/realtime/entriesRepository";
 import {
   pullMileageFromRealtimeDb,
@@ -65,6 +66,7 @@ function getSyncFailureMessage(error: unknown): string {
 }
 
 let inFlightSyncCycle: Promise<void> | null = null;
+let rerunSyncAfterInFlight = false;
 
 function diffCarSpecAgainstBaseline(
   local: CarSpec,
@@ -74,7 +76,8 @@ function diffCarSpecAgainstBaseline(
   for (const key of Object.keys(local) as (keyof CarSpec)[]) {
     if (key === "tyreSetup") {
       if (
-        JSON.stringify(local.tyreSetup) !== JSON.stringify(baseline.tyreSetup)
+        stableJsonStringify(local.tyreSetup) !==
+        stableJsonStringify(baseline.tyreSetup)
       ) {
         changes.tyreSetup = local.tyreSetup;
       }
@@ -137,9 +140,13 @@ async function runSyncCycleInternal(): Promise<void> {
   const queueSnapshot = [...cycleState.pendingQueue];
   syncLog("sync_cycle_queue_snapshot", { queueLength: queueSnapshot.length });
 
+  let entriesSyncError: string | null = null;
+  let carSpecSyncError: string | null = null;
+
   try {
-    syncLog("sync_cycle_pull_remote_entries_before_push_start");
-    const remoteEntriesBeforePush = await pullEntriesFromRealtimeDb();
+    try {
+      syncLog("sync_cycle_pull_remote_entries_before_push_start");
+      const remoteEntriesBeforePush = await pullEntriesFromRealtimeDb();
     syncLog("sync_cycle_pull_remote_entries_before_push_success", {
       remoteCount: remoteEntriesBeforePush.length,
     });
@@ -224,13 +231,18 @@ async function runSyncCycleInternal(): Promise<void> {
     syncLog("sync_cycle_pull_remote_entries_success", {
       remoteCount: remoteEntries.length,
     });
-    await useAppStore.getState().mergeRemoteEntries(remoteEntries);
-    syncLog("sync_cycle_merge_remote_entries_done", {
-      mergedCount: remoteEntries.length,
-    });
+      await useAppStore.getState().mergeRemoteEntries(remoteEntries);
+      syncLog("sync_cycle_merge_remote_entries_done", {
+        mergedCount: remoteEntries.length,
+      });
+    } catch (entriesError) {
+      entriesSyncError = getSyncFailureMessage(entriesError);
+      syncError("sync_cycle_entries_error", toErrorPayload(entriesError));
+    }
 
-    syncLog("sync_cycle_pull_car_spec_start");
-    const remoteCarSpec = await pullCarSpecFromRealtimeDb();
+    try {
+      syncLog("sync_cycle_pull_car_spec_start");
+      const remoteCarSpec = await pullCarSpecFromRealtimeDb();
     // Read state AFTER the pull: a spec edit may have landed while awaiting.
     // Deciding from a pre-await snapshot would either overwrite that edit with
     // remote data or mark it synced without ever pushing it.
@@ -269,6 +281,17 @@ async function runSyncCycleInternal(): Promise<void> {
           // Write only the fields changed since the last sync so concurrent
           // edits from other devices in other fields survive.
           await pushCarSpecFieldsToRealtimeDb(changes);
+          syncLog("sync_cycle_push_car_spec_success", {
+            mode: "fields",
+            fields: Object.keys(changes),
+          });
+          // Adopt the merged remote + local state only if no newer edit landed
+          // while pushing; otherwise keep carSpecDirty=true for the next cycle.
+          if (useAppStore.getState().carSpec === localCarSpec) {
+            useAppStore
+              .getState()
+              .replaceCarSpecFromRemote({ ...remoteCarSpec, ...changes });
+          }
         } else {
           // Dirty flag with no local delta (e.g. a pending normalization-only
           // heal from a previous cycle). Local holds nothing unique, so adopt
@@ -278,6 +301,7 @@ async function runSyncCycleInternal(): Promise<void> {
           if (replacedState.carSpecDirty) {
             const replacedSpec = replacedState.carSpec;
             await pushCarSpecToRealtimeDb(replacedSpec);
+            syncLog("sync_cycle_push_car_spec_success", { mode: "heal" });
             if (useAppStore.getState().carSpec === replacedSpec) {
               useAppStore.getState().markCarSpecSynced(replacedSpec);
             }
@@ -289,14 +313,17 @@ async function runSyncCycleInternal(): Promise<void> {
         // complete spec, which also heals legacy remote data.
         syncLog("sync_cycle_push_car_spec_start", { mode: "full" });
         await pushCarSpecToRealtimeDb(localCarSpec);
+        syncLog("sync_cycle_push_car_spec_success", { mode: "full" });
+        // Only clear the dirty flag if no edit landed while pushing; otherwise
+        // the newer edit would be marked synced without ever being uploaded.
+        if (useAppStore.getState().carSpec === localCarSpec) {
+          useAppStore.getState().markCarSpecSynced(localCarSpec);
+        }
       }
-
-      syncLog("sync_cycle_push_car_spec_success");
-      // Only clear the dirty flag if no edit landed while pushing; otherwise
-      // the newer edit would be marked synced without ever being uploaded.
-      if (useAppStore.getState().carSpec === localCarSpec) {
-        useAppStore.getState().markCarSpecSynced(localCarSpec);
-      }
+    }
+    } catch (carSpecError) {
+      carSpecSyncError = getSyncFailureMessage(carSpecError);
+      syncError("sync_cycle_car_spec_error", toErrorPayload(carSpecError));
     }
 
     // ── Settlements & Mileage Sync ──────────────────────────────────────────
@@ -447,18 +474,30 @@ async function runSyncCycleInternal(): Promise<void> {
       syncWarn("sync_cycle_documents_error", toErrorPayload(docError));
     }
 
-    const hasPending = useAppStore.getState().pendingQueue.length > 0;
+    const finalState = useAppStore.getState();
+    const hasPendingEntries = finalState.pendingQueue.length > 0;
+    const hasDirtyCarSpec = finalState.carSpecDirty;
+    const hasSyncError = Boolean(entriesSyncError || carSpecSyncError);
+    const hasPending = hasPendingEntries || hasDirtyCarSpec || hasSyncError;
+    const failureMessage =
+      carSpecSyncError ??
+      entriesSyncError ??
+      (hasDirtyCarSpec && !hasPendingEntries
+        ? "Car specs pending sync."
+        : hasPending
+          ? "Pending items queued."
+          : null);
     syncLog("sync_cycle_finish", {
       hasPending,
-      finalQueueLength: useAppStore.getState().pendingQueue.length,
+      hasPendingEntries,
+      hasDirtyCarSpec,
+      hasSyncError,
+      finalQueueLength: finalState.pendingQueue.length,
       resultStatus: hasPending ? "failed" : "synced",
     });
     useAppStore
       .getState()
-      .setSyncOutcome(
-        hasPending ? "failed" : "synced",
-        hasPending ? "Pending items queued." : null,
-      );
+      .setSyncOutcome(hasPending ? "failed" : "synced", failureMessage);
   } catch (error) {
     syncError("sync_cycle_unhandled_error", toErrorPayload(error));
     useAppStore
@@ -469,11 +508,19 @@ async function runSyncCycleInternal(): Promise<void> {
 
 export function runSyncCycle(): Promise<void> {
   if (inFlightSyncCycle) {
-    syncWarn("sync_cycle_join_existing_inflight");
+    // Queue one follow-up cycle so edits made while a sync is already running
+    // (for example car spec saves right after launch) are never dropped.
+    rerunSyncAfterInFlight = true;
+    syncWarn("sync_cycle_queued_after_inflight");
     return inFlightSyncCycle;
   }
 
-  inFlightSyncCycle = runSyncCycleInternal().finally(() => {
+  inFlightSyncCycle = (async () => {
+    do {
+      rerunSyncAfterInFlight = false;
+      await runSyncCycleInternal();
+    } while (rerunSyncAfterInFlight);
+  })().finally(() => {
     inFlightSyncCycle = null;
   });
 

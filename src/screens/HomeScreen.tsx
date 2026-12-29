@@ -87,12 +87,21 @@ export function HomeScreen({ navigation }: Props) {
   const handleCarSpecSave = async (submission: CarSpecFieldUpdateSubmission) => {
     const { field, label, previousValue, value, odometer, cost, wheelAlignmentOdometer, entryDate } = submission;
     const updates: Partial<CarSpec> = { [field]: value };
-    if (field === 'lastWheelAlignmentOn' && wheelAlignmentOdometer !== undefined) {
+    if (
+      field === 'lastWheelAlignmentOn' &&
+      typeof wheelAlignmentOdometer === 'number' &&
+      Number.isFinite(wheelAlignmentOdometer) &&
+      wheelAlignmentOdometer > 0
+    ) {
       updates.lastWheelAlignmentOdometer = wheelAlignmentOdometer;
     }
     updateCarSpec(updates);
 
-    if (!currentUser) {
+    // Only log a carEntries/timeline record when a positive amount was paid.
+    // Zero-cost updates (e.g. correcting dates or expiries) only update carMeta/carSpec.
+    const hasPositiveCost = typeof cost === 'number' && Number.isFinite(cost) && cost > 0;
+    if (!currentUser || !hasPositiveCost) {
+      void runSyncCycle();
       return;
     }
 
@@ -116,9 +125,10 @@ export function HomeScreen({ navigation }: Props) {
           },
         ],
       });
-      void runSyncCycle();
     } catch {
-      // Spec values are already saved locally; entry history sync failure should not block UI.
+      // Spec values are already saved locally; still sync carSpec even if entry creation fails.
+    } finally {
+      void runSyncCycle();
     }
   };
 

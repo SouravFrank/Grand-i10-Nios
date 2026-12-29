@@ -12,6 +12,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view
 import { AnimatedCarSvg } from '@/components/AnimatedCarSvg';
 import { AnimatedSwitch } from '@/components/AnimatedSwitch';
 import { AppAlert } from '@/components/AppAlert';
+import { AppTextField } from '@/components/AppTextField';
 import { GradientActionButton } from '@/components/GradientActionButton';
 import { OdometerDigitInput } from '@/components/OdometerDigitInput';
 import { TripSuccessOverlay } from '@/components/TripSuccessOverlay';
@@ -21,7 +22,7 @@ import { runSyncCycle } from '@/services/sync/syncEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import { StartingCarFormValues, startingCarSchema } from '@/types/startingCarSchema';
-import { dayjs, INDIA_DATE_FORMAT, mergeDateWithExistingTime } from '@/utils/day';
+import { dayjs, INDIA_DATE_FORMAT, mergeDateWithExistingTime, toLocalDayjs } from '@/utils/day';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'StartingCarModal'>;
 
@@ -52,6 +53,7 @@ export function StartingCarScreen({ navigation, route }: Props) {
   const isRestartingTrip = tripMode === 'restart';
   const isEditing = tripMode === 'edit';
   const editingEntry = isEditing && entryId ? entries.find(e => e.id === entryId) : null;
+  const showTripMileageInput = isEndingTrip || (isEditing && editingEntry?.tripStage === 'end');
 
   // UI Derivations
   const accent = MODE_ACCENTS[tripMode];
@@ -74,6 +76,10 @@ export function StartingCarScreen({ navigation, route }: Props) {
     resolver: zodResolver(startingCarSchema),
     defaultValues: {
       odometer: isEditing && editingEntry ? String(editingEntry.odometer) : String(lastOdometer),
+      tripMileage:
+        isEditing && editingEntry?.tripMileage !== undefined
+          ? String(editingEntry.tripMileage)
+          : '',
     },
   });
 
@@ -83,7 +89,7 @@ export function StartingCarScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     if (isEditing && editingEntry) {
-      setEntryDate(new Date(editingEntry.createdAt));
+      setEntryDate(toLocalDayjs(editingEntry.createdAt).toDate());
     }
   }, [isEditing, editingEntry]);
 
@@ -95,29 +101,40 @@ export function StartingCarScreen({ navigation, route }: Props) {
   };
 
   // Handlers
-  const onSubmit = handleSubmit(async ({ odometer }) => {
+  const onSubmit = handleSubmit(async ({ odometer, tripMileage }) => {
     if (!currentUser) return AppAlert.alert('Session expired', 'Please login again.');
     if (isEndingTrip && !activeTrip) return AppAlert.alert('No active trip', 'Start a trip before trying to end it.'), navigation.goBack();
 
     const parsedOdometer = Number(odometer);
 
-    // Validation only applies when creating new entries, not when editing
-    if (!isEditing) {
-      if (parsedOdometer < lastOdometer) return AppAlert.alert('Invalid odometer', 'New odometer entry cannot be less than the previous value.');
-      if (parsedOdometer - lastOdometer > 500) return AppAlert.alert('Invalid odometer', 'Single odometer entry cannot exceed 500 km from the previous reading.');
-      if (isEndingTrip && activeTrip && parsedOdometer < activeTrip.startOdometer) return AppAlert.alert('Invalid odometer', 'Trip end odometer cannot be less than the trip start reading.');
+    if (isEndingTrip && activeTrip && parsedOdometer <= activeTrip.startOdometer) {
+      return AppAlert.alert('Invalid odometer', 'Trip end odometer must be greater than the trip start reading.');
     }
+
+    const trimmedMileage = tripMileage?.trim() ?? '';
+    const parsedMileage = trimmedMileage ? Number(trimmedMileage) : undefined;
 
     try {
       const payload = { odometer: parsedOdometer, sharedTrip: sharedTripEnabled };
       if (isEditing && entryId) {
         await updateEntryOfflineFirst(entryId, {
           ...payload,
+          ...(showTripMileageInput ? { tripMileage: parsedMileage } : {}),
           createdAt: editingEntry ? mergeDateWithExistingTime(entryDate, editingEntry.createdAt) : undefined,
         });
+      } else if (isEndingTrip) {
+        await endTrip({
+          userId: currentUser.id,
+          userName: currentUser.name,
+          ...payload,
+          tripMileage: parsedMileage,
+        });
       } else {
-        const tripData = { userId: currentUser.id, userName: currentUser.name, ...payload };
-        await (isEndingTrip ? endTrip(tripData) : startTrip(tripData));
+        await startTrip({
+          userId: currentUser.id,
+          userName: currentUser.name,
+          ...payload,
+        });
       }
 
       void runSyncCycle();
@@ -285,6 +302,25 @@ export function StartingCarScreen({ navigation, route }: Props) {
               <OdometerDigitInput label="Current Odometer" value={value} onChangeText={onChange} error={errors.odometer?.message} />
             )}
           />
+
+          {showTripMileageInput && (
+            <View style={{ marginTop: 14 }}>
+              <Controller
+                control={control}
+                name="tripMileage"
+                render={({ field: { onChange, value } }) => (
+                  <AppTextField
+                    label="Trip Fuel Mileage (km/L, optional)"
+                    value={value ?? ''}
+                    onChangeText={onChange}
+                    keyboardType="decimal-pad"
+                    placeholder="Uses monthly mileage if blank"
+                    error={errors.tripMileage?.message}
+                  />
+                )}
+              />
+            </View>
+          )}
 
           <Pressable onPress={() => setSharedTripEnabled(!sharedTripEnabled)} style={[styles.sharedRow, { borderColor: colors.border, backgroundColor: colors.card, marginTop: 14 }]}>
             <View style={styles.sharedRowCopy}>

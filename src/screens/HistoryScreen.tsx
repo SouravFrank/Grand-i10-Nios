@@ -1,5 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -8,9 +9,10 @@ import {
   Text,
   View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { HistoryItemCard } from '@/components/HistoryItemCard';
-import { ScreenContainer } from '@/components/ScreenContainer';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { SmartFilterSheet, type CategoryFilter, type DatePreset, type DateTarget } from '@/components/SmartFilterSheet';
 import { TripGroupCard } from '@/components/TripGroupCard';
 import type { AppStackParamList } from '@/navigation/types';
@@ -18,7 +20,7 @@ import { DEFAULT_MONTHLY_MILEAGE } from '@/screens/reporting/reportCalculations'
 import { useAppStore } from '@/store/useAppStore';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { EntryRecord } from '@/types/models';
-import { dayjs, INDIA_DATE_FORMAT, INDIA_MONTH_FORMAT } from '@/utils/day';
+import { dayjs, INDIA_DATE_FORMAT, INDIA_MONTH_FORMAT, toLocalDayjs } from '@/utils/day';
 import { getEntryOwnerId } from '@/utils/entryOwnership';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'History'>;
@@ -249,8 +251,13 @@ function buildHistoryRows(entries: EntryRecord[], mileageByMonth: Record<string,
         // Fuel consumed by the trip = distance ÷ mileage (liters); its cost =
         // liters × weighted average fuel rate. Total = that fuel cost + the
         // other spend assigned to the trip.
-        const monthKey = dayjs(entry.createdAt).format('YYYY-MM');
-        const mileage = resolveMonthMileage(monthKey, mileageByMonth);
+        const monthKey = toLocalDayjs(entry.createdAt).format('YYYY-MM');
+        const mileage =
+          typeof entry.tripMileage === 'number' &&
+          Number.isFinite(entry.tripMileage) &&
+          entry.tripMileage > 0
+            ? entry.tripMileage
+            : resolveMonthMileage(monthKey, mileageByMonth);
         const avgFuelRate = getWeightedAvgFuelRateUpTo(entry.createdAt);
         const fuelLiters = distanceKm > 0 && mileage > 0 ? distanceKm / mileage : 0;
         const fuelCost = fuelLiters * avgFuelRate;
@@ -349,7 +356,7 @@ function buildGroupedTimeline(rows: HistoryRow[], entries: EntryRecord[]): Timel
       .filter((row): row is HistoryRow => Boolean(row));
     membersByTripId.set(
       tripId,
-      memberRows.sort((a, b) => a.entry.createdAt - b.entry.createdAt),
+      memberRows.sort((a, b) => b.entry.createdAt - a.entry.createdAt),
     );
     for (const row of memberRows) {
       memberRowIds.add(row.entry.id);
@@ -473,7 +480,7 @@ export function HistoryScreen({ navigation }: Props) {
 
   const monthOptions = useMemo(() => {
     const monthSet = new Set<string>();
-    entries.forEach((entry) => monthSet.add(dayjs(entry.createdAt).format('YYYY-MM')));
+    entries.forEach((entry) => monthSet.add(toLocalDayjs(entry.createdAt).format('YYYY-MM')));
     return ['all', ...Array.from(monthSet).sort((a, b) => (a < b ? 1 : -1))];
   }, [entries]);
 
@@ -569,7 +576,7 @@ export function HistoryScreen({ navigation }: Props) {
         }
       }
 
-      if (selectedMonth !== 'all' && dayjs(entry.createdAt).format('YYYY-MM') !== selectedMonth) {
+      if (selectedMonth !== 'all' && toLocalDayjs(entry.createdAt).format('YYYY-MM') !== selectedMonth) {
         return false;
       }
 
@@ -628,7 +635,7 @@ export function HistoryScreen({ navigation }: Props) {
   const sectionedRows = useMemo(() => {
     const groups = new Map<string, TimelineItem[]>();
     for (const item of timelineItems) {
-      const monthLabel = dayjs(item.positionTs).format(INDIA_MONTH_FORMAT);
+      const monthLabel = toLocalDayjs(item.positionTs).format(INDIA_MONTH_FORMAT);
       if (!groups.has(monthLabel)) {
         groups.set(monthLabel, []);
       }
@@ -711,9 +718,17 @@ export function HistoryScreen({ navigation }: Props) {
   };
 
   return (
-    <ScreenContainer>
-      <View pointerEvents="none" style={[styles.orbTop, { backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)' }]} />
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['left', 'right', 'top']}>
+      <LiquidOrbsBackground primaryColor="#2E86F0" secondaryColor="#6366F1" />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[`rgba(46, 134, 240, ${isDark ? 0.16 : 0.12})`, 'transparent']}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.topWash}
+      />
 
+      <View style={styles.contentWrap}>
       <View style={[styles.headerCard, { borderColor: colors.border, backgroundColor: colors.card }]}>
         <View style={styles.headerRow}>
           <Pressable
@@ -831,18 +846,26 @@ export function HistoryScreen({ navigation }: Props) {
           );
         }}
       />
-    </ScreenContainer>
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  orbTop: {
+  safeArea: {
+    flex: 1,
+  },
+  topWash: {
     position: 'absolute',
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    top: -30,
-    right: -50,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 220,
+  },
+  contentWrap: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: 12,
   },
   headerCard: {
     borderWidth: 1,

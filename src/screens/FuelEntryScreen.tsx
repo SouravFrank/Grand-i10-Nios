@@ -3,113 +3,91 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useEffect, useRef, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Animated, Easing, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
+import { useSafeAreaInsets, SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 
 import { AppAlert } from '@/components/AppAlert';
-import { AppTextField } from '@/components/AppTextField';
+import { GradientActionButton } from '@/components/GradientActionButton';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { OdometerDigitInput } from '@/components/OdometerDigitInput';
-import { PrimaryButton } from '@/components/PrimaryButton';
-import { ScreenContainer } from '@/components/ScreenContainer';
 import { ALLOWED_USERS } from '@/constants/users';
 import type { AppStackParamList } from '@/navigation/types';
 import { runSyncCycle } from '@/services/sync/syncEngine';
 import { useAppStore } from '@/store/useAppStore';
 import { useAppTheme } from '@/theme/useAppTheme';
+import { dayjs, INDIA_DATE_FORMAT, mergeDateWithExistingTime, toLocalDayjs } from '@/utils/day';
 import { getEntryOwnerId } from '@/utils/entryOwnership';
-import { dayjs, INDIA_DATE_FORMAT } from '@/utils/day';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'FuelEntryModal'>;
 
 const GRAND_I10_NIOS_TANK_CAPACITY_LITERS = 37;
+const FUEL_ACCENT = '#F59E0B';
+const FUEL_ACCENT_DEEP = '#D97706';
+const OVER_CAPACITY_COLOR = '#EF4444';
+const USER_COLORS: Record<string, string> = {
+  ayan: '#3B82F6',
+  sourav: '#8B5CF6',
+};
 
-// --- Zod Schema ---
 const fuelSchema = z.object({
-  odometer: z.string().trim().min(1, 'Odometer is required.').refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
-  fuelAmount: z.string().trim().min(1, 'Fuel amount is required.').refine((value) => Number(value) > 0, 'Fuel amount must be positive.'),
-  fuelLiters: z.string().trim().min(1, 'Fuel liters is required.').refine((value) => Number(value) > 0, 'Fuel liters must be positive.'),
-  fullTank: z.boolean(),
-  paidByUserId: z.string().trim().min(1, 'Select who paid.').refine((value) => ALLOWED_USERS.some((user) => user.id === value), 'Select a valid user.'),
+  odometer: z
+    .string()
+    .trim()
+    .min(1, 'Odometer is required.')
+    .refine((value) => /^\d{1,6}$/.test(value), 'Use up to 6 digits.'),
+  fuelAmount: z
+    .string()
+    .trim()
+    .min(1, 'Fuel amount is required.')
+    .refine((value) => Number(value) > 0, 'Enter a valid amount.'),
+  fuelLiters: z
+    .string()
+    .trim()
+    .min(1, 'Fuel liters is required.')
+    .refine((value) => Number(value) > 0, 'Enter valid liters.'),
+  paidByUserId: z
+    .string()
+    .trim()
+    .min(1, 'Select who paid.')
+    .refine((value) => ALLOWED_USERS.some((user) => user.id === value), 'Select a valid user.'),
 }).superRefine((data, context) => {
   const liters = Number(data.fuelLiters);
   if (Number.isFinite(liters) && liters > GRAND_I10_NIOS_TANK_CAPACITY_LITERS) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: `Fuel liters cannot exceed ${GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L.`, path: ['fuelLiters'] });
-  }
-  if (data.fullTank && Number.isFinite(liters) && liters !== GRAND_I10_NIOS_TANK_CAPACITY_LITERS) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: `Full tank is fixed at ${GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L.`, path: ['fuelLiters'] });
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Cannot exceed ${GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L tank capacity.`,
+      path: ['fuelLiters'],
+    });
   }
 });
+
 type FuelForm = z.infer<typeof fuelSchema>;
 
 export function FuelEntryScreen({ navigation, route }: Props) {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const lastOdometer = useAppStore((state) => state.lastOdometerValue);
   const currentUser = useAppStore((state) => state.currentUser);
   const addEntryOfflineFirst = useAppStore((state) => state.addEntryOfflineFirst);
   const updateEntryOfflineFirst = useAppStore((state) => state.updateEntryOfflineFirst);
   const deleteEntry = useAppStore((state) => state.deleteEntry);
   const entries = useAppStore((state) => state.entries);
-  
-  // Theme Colors - Boosted for liquid visibility
-  const fuelColor = '#F59E0B'; // Signature Fuel Orange
-  const liquidOrange = isDark ? 'rgba(245, 158, 11, 0.15)' : 'rgba(245, 158, 11, 0.25)';
-  const liquidPrimary = isDark ? `${colors.primary}25` : `${colors.primary}35`;
-  
-  const editingEntry = route.params?.entryId ? entries.find((entry) => entry.id === route.params?.entryId && entry.type === 'fuel') : undefined;
+
+  const editingEntry = route.params?.entryId
+    ? entries.find((entry) => entry.id === route.params?.entryId && entry.type === 'fuel')
+    : undefined;
   const isEditing = Boolean(editingEntry);
-  
-  const [entryDate, setEntryDate] = useState(() => new Date(editingEntry?.createdAt ?? Date.now()));
+
+  const [entryDate, setEntryDate] = useState(() =>
+    editingEntry ? toLocalDayjs(editingEntry.createdAt).toDate() : new Date(),
+  );
   const [isDatePickerVisible, setIsDatePickerVisible] = useState(false);
-
-  // --- Liquid & Entrance Animations ---
-  const headerSlide = useRef(new Animated.Value(-50)).current;
-  const formSlide = useRef(new Animated.Value(100)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-  
-  const orb1Scale = useRef(new Animated.Value(1)).current;
-  const orb1TranslateY = useRef(new Animated.Value(0)).current;
-  const orb2Scale = useRef(new Animated.Value(1)).current;
-  const orb2TranslateX = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    // Entrance animations
-    Animated.parallel([
-      Animated.spring(headerSlide, { toValue: 0, tension: 40, friction: 6, useNativeDriver: true }),
-      Animated.spring(formSlide, { toValue: 0, tension: 30, friction: 7, useNativeDriver: true }),
-      Animated.timing(opacity, { toValue: 1, duration: 400, useNativeDriver: true, easing: Easing.out(Easing.ease) }),
-    ]).start();
-
-    // Infinite breathing/liquid pulse for ORB 1 (Orange)
-    Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(orb1Scale, { toValue: 1.2, duration: 4000, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-          Animated.timing(orb1Scale, { toValue: 1, duration: 4000, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        ]),
-        Animated.sequence([
-          Animated.timing(orb1TranslateY, { toValue: 30, duration: 4000, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-          Animated.timing(orb1TranslateY, { toValue: 0, duration: 4000, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        ])
-      ])
-    ).start();
-
-    // Infinite breathing/liquid pulse for ORB 2 (Primary Brand Color)
-    Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(orb2Scale, { toValue: 1.3, duration: 5000, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-          Animated.timing(orb2Scale, { toValue: 1, duration: 5000, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        ]),
-        Animated.sequence([
-          Animated.timing(orb2TranslateX, { toValue: -40, duration: 5000, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-          Animated.timing(orb2TranslateX, { toValue: 0, duration: 5000, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
-        ])
-      ])
-    ).start();
-  }, [headerSlide, formSlide, opacity, orb1Scale, orb1TranslateY, orb2Scale, orb2TranslateX]);
 
   const { control, handleSubmit, setValue, watch, formState: { errors, isSubmitting } } = useForm<FuelForm>({
     resolver: zodResolver(fuelSchema),
@@ -117,24 +95,37 @@ export function FuelEntryScreen({ navigation, route }: Props) {
       odometer: String(editingEntry?.odometer ?? lastOdometer),
       fuelAmount: editingEntry?.fuelAmount ? String(editingEntry.fuelAmount) : '',
       fuelLiters: editingEntry?.fuelLiters ? String(editingEntry.fuelLiters) : '',
-      fullTank: editingEntry?.fullTank ?? false,
       paidByUserId: editingEntry?.userId ?? currentUser?.id ?? '',
     },
   });
-  
-  const fullTankSelected = watch('fullTank');
+
   const selectedPaidByUserId = watch('paidByUserId');
+  const fuelAmountDraft = watch('fuelAmount');
+  const fuelLitersDraft = watch('fuelLiters');
+
+  const parsedAmount = Number(fuelAmountDraft);
+  const parsedLiters = Number(fuelLitersDraft);
+  const hasValidRate =
+    Number.isFinite(parsedAmount) &&
+    Number.isFinite(parsedLiters) &&
+    parsedAmount > 0 &&
+    parsedLiters > 0;
+  const ratePerLiter = hasValidRate ? parsedAmount / parsedLiters : null;
+  const isOverTank =
+    Number.isFinite(parsedLiters) && parsedLiters > GRAND_I10_NIOS_TANK_CAPACITY_LITERS;
+  const fillPercent =
+    Number.isFinite(parsedLiters) && parsedLiters > 0
+      ? Math.min(100, (parsedLiters / GRAND_I10_NIOS_TANK_CAPACITY_LITERS) * 100)
+      : 0;
 
   useEffect(() => {
-    if (fullTankSelected) setValue('fuelLiters', String(GRAND_I10_NIOS_TANK_CAPACITY_LITERS), { shouldDirty: true, shouldValidate: true });
-  }, [fullTankSelected, setValue]);
-
-  useEffect(() => {
-    if (!isEditing && currentUser && !selectedPaidByUserId) setValue('paidByUserId', currentUser.id, { shouldDirty: false, shouldValidate: true });
+    if (!isEditing && currentUser && !selectedPaidByUserId) {
+      setValue('paidByUserId', currentUser.id, { shouldDirty: false, shouldValidate: true });
+    }
   }, [currentUser, isEditing, selectedPaidByUserId, setValue]);
 
   useEffect(() => {
-    if (editingEntry) setEntryDate(new Date(editingEntry.createdAt));
+    if (editingEntry) setEntryDate(toLocalDayjs(editingEntry.createdAt).toDate());
   }, [editingEntry]);
 
   const handleDatePickerChange = (_event: DateTimePickerEvent, selectedDate?: Date) => {
@@ -142,7 +133,7 @@ export function FuelEntryScreen({ navigation, route }: Props) {
     setIsDatePickerVisible(false);
   };
 
-  const onSubmit = handleSubmit(async ({ odometer, fuelAmount, fuelLiters, fullTank, paidByUserId }) => {
+  const onSubmit = handleSubmit(async ({ odometer, fuelAmount, fuelLiters, paidByUserId }) => {
     if (!currentUser) return AppAlert.alert('Session expired', 'Please login again.');
     if (isEditing && !editingEntry) return AppAlert.alert('Entry not found', 'This fuel entry is no longer available.');
     if (editingEntry && getEntryOwnerId(editingEntry) !== currentUser.id) return AppAlert.alert('Edit not allowed', 'You can only edit your own fuel entries.');
@@ -156,9 +147,10 @@ export function FuelEntryScreen({ navigation, route }: Props) {
           userId: selectedPayer.id,
           userName: selectedPayer.name,
           odometer: Number(odometer),
+          createdAt: mergeDateWithExistingTime(entryDate, editingEntry.createdAt),
           fuelAmount: Number(fuelAmount),
           fuelLiters: Number(fuelLiters),
-          fullTank,
+          fullTank: editingEntry.fullTank ?? false,
         });
       } else {
         await addEntryOfflineFirst({
@@ -168,19 +160,24 @@ export function FuelEntryScreen({ navigation, route }: Props) {
           odometer: Number(odometer),
           fuelAmount: Number(fuelAmount),
           fuelLiters: Number(fuelLiters),
-          fullTank,
+          fullTank: false,
         });
       }
       navigation.goBack();
       void runSyncCycle();
     } catch (error) {
-      AppAlert.alert(isEditing ? 'Could not update fuel entry' : 'Could not save fuel entry', error instanceof Error ? error.message : 'Unknown error');
+      AppAlert.alert(
+        isEditing ? 'Could not update fuel entry' : 'Could not save fuel entry',
+        error instanceof Error ? error.message : 'Unknown error',
+      );
     }
   });
 
   const handleDelete = () => {
     if (!editingEntry) return;
-    if (!currentUser || getEntryOwnerId(editingEntry) !== currentUser.id) return AppAlert.alert('Delete not allowed', 'You can only delete your own fuel entries.');
+    if (!currentUser || getEntryOwnerId(editingEntry) !== currentUser.id) {
+      return AppAlert.alert('Delete not allowed', 'You can only delete your own fuel entries.');
+    }
     AppAlert.alert('Delete Entry', 'Are you sure you want to delete this fuel entry?', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -197,189 +194,660 @@ export function FuelEntryScreen({ navigation, route }: Props) {
   };
 
   return (
-    <ScreenContainer>
-      <KeyboardAwareScrollView style={styles.keyboardContainer} contentContainerStyle={styles.scrollContent} keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} enableOnAndroid={true} enableAutomaticScroll={true} extraScrollHeight={120}>
-        <View style={[styles.scrollContent, styles.container]}>
-          
-          {/* Dual Liquid Orbs */}
-          <Animated.View pointerEvents="none" style={[styles.orb1, { backgroundColor: liquidOrange, transform: [{ scale: orb1Scale }, { translateY: orb1TranslateY }] }]} />
-          <Animated.View pointerEvents="none" style={[styles.orb2, { backgroundColor: liquidPrimary, transform: [{ scale: orb2Scale }, { translateX: orb2TranslateX }] }]} />
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['left', 'right', 'top']}>
+      <View style={styles.screenRoot}>
+        {/* Animated liquid orbs + subtle warm wash */}
+        <LiquidOrbsBackground primaryColor={FUEL_ACCENT} />
+        <LinearGradient
+          pointerEvents="none"
+          colors={[`rgba(245, 158, 11, ${isDark ? 0.14 : 0.12})`, 'transparent']}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={styles.topWash}
+        />
 
-          {/* Animated Header */}
-          <Animated.View style={[styles.headerCard, { backgroundColor: colors.card, opacity, transform: [{ translateY: headerSlide }] }]}>
-            <View style={styles.headerRow}>
-              <Pressable onPress={() => navigation.goBack()} style={[styles.backButton, { backgroundColor: colors.backgroundSecondary }]}>
-                <MaterialIcons name="arrow-back" size={20} color={colors.textPrimary} />
-              </Pressable>
-              <View style={styles.headerCopy}>
-                <Text style={[styles.headerEyebrow, { color: colors.textSecondary }]}>FUEL ENTRY</Text>
-                <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>{isEditing ? 'Edit Log' : 'Refill Fuel'}</Text>
-              </View>
-              <View style={[styles.headerIcon, { backgroundColor: fuelColor }]}>
-                <MaterialCommunityIcons name="gas-station" size={20} color="#fff" />
-              </View>
-            </View>
-          </Animated.View>
+        {/* Fixed Top Header Bar */}
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => navigation.goBack()}
+            hitSlop={10}
+            style={({ pressed }) => [
+              styles.backButton,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <MaterialIcons name="arrow-back" size={20} color={colors.textPrimary} />
+          </Pressable>
 
-          {/* Animated Form Body */}
-          <Animated.View style={[styles.formCard, { backgroundColor: colors.card, opacity, transform: [{ translateY: formSlide }] }]}>
-            
-            {/* Entry Date */}
-            {isEditing && (
-              <View style={styles.fieldsGroup}>
-                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Entry Date</Text>
-                <Pressable onPress={() => setIsDatePickerVisible(true)} style={[styles.dateButton, { backgroundColor: colors.backgroundSecondary }]}>
-                  <MaterialIcons name="event" size={20} color={fuelColor} />
-                  <View style={styles.dateCopy}>
-                    <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>Recorded on</Text>
-                    <Text style={[styles.dateValue, { color: colors.textPrimary }]}>{dayjs(entryDate).format(INDIA_DATE_FORMAT)}</Text>
+          <View style={styles.topBarCenter}>
+            <Text style={[styles.eyebrow, { color: FUEL_ACCENT }]}>
+              {isEditing ? 'EDIT FUEL LOG' : 'NEW FUEL LOG'}
+            </Text>
+            <Text style={[styles.screenTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+              {isEditing ? 'Update Refill' : 'Refill Fuel'}
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.headerBadge,
+              { backgroundColor: `${FUEL_ACCENT}1A`, borderColor: `${FUEL_ACCENT}33` },
+            ]}
+          >
+            <MaterialCommunityIcons name="gas-station" size={20} color={FUEL_ACCENT} />
+          </View>
+        </View>
+
+        <KeyboardAwareScrollView
+          style={styles.keyboardContainer}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 16) + 92 },
+          ]}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          enableOnAndroid
+          enableAutomaticScroll
+          extraScrollHeight={96}
+        >
+          {/* ── Hero Fuel Amount & Liters Spotlight ── */}
+          <Animated.View
+            entering={FadeInDown.duration(260).springify().damping(18)}
+            layout={LinearTransition.springify().damping(22)}
+            style={[
+              styles.heroCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: isOverTank
+                  ? `${OVER_CAPACITY_COLOR}66`
+                  : `${FUEL_ACCENT}${isDark ? '40' : '2E'}`,
+              },
+            ]}
+          >
+            {/* Amount row */}
+            <View style={styles.heroAmountBlock}>
+              <View style={styles.heroHeaderRow}>
+                <Text style={[styles.heroLabel, { color: colors.textSecondary }]}>
+                  TOTAL AMOUNT
+                </Text>
+                {ratePerLiter !== null && (
+                  <View style={[styles.ratePill, { backgroundColor: `${FUEL_ACCENT}1A` }]}>
+                    <MaterialCommunityIcons name="fuel" size={12} color={FUEL_ACCENT} />
+                    <Text style={[styles.ratePillText, { color: FUEL_ACCENT }]}>
+                      ₹{ratePerLiter.toFixed(2)}/L
+                    </Text>
                   </View>
-                </Pressable>
-                {isDatePickerVisible && (
-                  <DateTimePicker
-                    value={entryDate}
-                    mode="date"
-                    accentColor={Platform.OS === 'ios' ? colors.textPrimary : (isDark ? '#60A5FA' : '#2563EB')}
-                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                    maximumDate={new Date()}
-                    onChange={handleDatePickerChange}
-                    positiveButton={Platform.OS === 'android' ? { label: 'OK', textColor: isDark ? '#60A5FA' : '#2563EB' } : undefined}
-                    negativeButton={Platform.OS === 'android' ? { label: 'Cancel', textColor: isDark ? '#94A3B8' : '#64748B' } : undefined}
-                    textColor={Platform.OS === 'ios' ? colors.textPrimary : undefined}
-                    themeVariant={isDark ? 'dark' : 'light'}
-                  />
                 )}
               </View>
-            )}
 
-            {/* Payer Grid */}
-            <View style={styles.fieldsGroup}>
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Paid By</Text>
-              <View style={styles.payerGrid}>
-                {ALLOWED_USERS.map((user) => {
-                  const active = selectedPaidByUserId === user.id;
-                  const isCurrentUser = currentUser?.id === user.id;
-                  const userColor = user.name.toLowerCase() === 'ayan' ? '#3B82F6' : (user.name.toLowerCase() === 'sourav' ? '#8B5CF6' : colors.primary);
-
-                  return (
-                    <Pressable
-                      key={user.id}
-                      onPress={() => setValue('paidByUserId', user.id, { shouldValidate: true, shouldDirty: true })}
+              <Controller
+                control={control}
+                name="fuelAmount"
+                render={({ field: { onChange, value } }) => (
+                  <View style={styles.amountInputRow}>
+                    <Text
                       style={[
-                        styles.payerOption,
-                        { backgroundColor: active ? `${userColor}15` : colors.backgroundSecondary },
-                      ]}>
-                      <View style={styles.payerOptionHead}>
-                        <Text style={[styles.payerName, { color: active ? userColor : colors.textPrimary }]}>{user.name}</Text>
-                        <MaterialIcons name={active ? 'radio-button-checked' : 'radio-button-unchecked'} size={20} color={active ? userColor : colors.textSecondary} />
-                      </View>
-                      <Text style={[styles.payerMeta, { color: active ? userColor : colors.textSecondary }]}>
-                        {isCurrentUser ? 'Logged in user' : 'Select payer'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {errors.paidByUserId && <Text style={styles.selectionError}>{errors.paidByUserId.message}</Text>}
-            </View>
-
-            {/* Odometer & Metrics */}
-            <View style={styles.fieldsGroup}>
-              <Controller control={control} name="odometer" render={({ field: { onChange, value } }) => (
-                <View style={[styles.odoPanel, { backgroundColor: colors.backgroundSecondary }]}>
-                  <View style={styles.odoHead}>
-                    <Text style={[styles.odoPanelLabel, { color: colors.textSecondary }]}>Odometer Snapshot</Text>
-                    <Text style={[styles.odoPanelHint, { color: colors.textSecondary }]}>{isEditing ? `Latest ${lastOdometer}` : `Previous ${lastOdometer}`}</Text>
+                        styles.currencySymbol,
+                        { color: value ? FUEL_ACCENT : colors.textSecondary },
+                      ]}
+                    >
+                      ₹
+                    </Text>
+                    <TextInput
+                      value={value ?? ''}
+                      onChangeText={onChange}
+                      keyboardType="decimal-pad"
+                      placeholder="0"
+                      placeholderTextColor={
+                        isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.2)'
+                      }
+                      style={[styles.amountInput, { color: colors.textPrimary }]}
+                      returnKeyType="next"
+                    />
                   </View>
-                  <OdometerDigitInput label="Current Odometer" value={value} onChangeText={onChange} error={errors.odometer?.message} />
-                </View>
-              )} />
-
-              <View style={styles.metricsRow}>
-                <View style={styles.metricField}>
-                  <Controller control={control} name="fuelAmount" render={({ field: { onChange, value } }) => (
-                    <AppTextField label="Amount (₹)" value={value ?? ''} onChangeText={onChange} keyboardType="decimal-pad" placeholder="e.g. 2000" error={errors.fuelAmount?.message} />
-                  )} />
-                </View>
-                <View style={styles.metricField}>
-                  <Controller control={control} name="fuelLiters" render={({ field: { onChange, value } }) => (
-                    <AppTextField label="Liters (L)" value={value ?? ''} onChangeText={onChange} keyboardType="decimal-pad" placeholder="e.g. 24.6" error={errors.fuelLiters?.message} editable={!fullTankSelected} />
-                  )} />
-                </View>
-              </View>
-            </View>
-
-            {/* Full Tank Switch */}
-            <View style={[styles.switchRow, { backgroundColor: colors.backgroundSecondary }]}>
-              <View style={styles.switchCopy}>
-                <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>Full Tank</Text>
-                <Text style={[styles.switchHint, { color: colors.textSecondary }]}>Fills {GRAND_I10_NIOS_TANK_CAPACITY_LITERS}L for Grand i10 Nios</Text>
-              </View>
-              <Controller control={control} name="fullTank" render={({ field: { onChange, value } }) => (
-                <Switch value={value} onValueChange={onChange} trackColor={{ false: colors.border, true: fuelColor }} thumbColor={value ? '#fff' : colors.textSecondary} />
-              )} />
-            </View>
-
-            {/* Actions */}
-            <View style={styles.actionRow}>
-              {isEditing && (
-                <Pressable onPress={handleDelete} style={[styles.deleteBtn, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEE2E2' }]}>
-                  <MaterialIcons name="delete-outline" size={24} color={isDark ? '#FCA5A5' : '#EF4444'} />
-                </Pressable>
+                )}
+              />
+              {errors.fuelAmount && (
+                <Text style={styles.errorText}>{errors.fuelAmount.message}</Text>
               )}
-              <View style={{ flex: 1 }}>
-                <PrimaryButton label={isEditing ? 'UPDATE ENTRY' : 'SAVE ENTRY'} onPress={onSubmit} loading={isSubmitting} style={styles.primaryAction} />
+            </View>
+
+            <View style={[styles.heroDivider, { backgroundColor: colors.border }]} />
+
+            {/* Liters row + tank gauge */}
+            <View style={styles.litersBlock}>
+              <View style={styles.litersTopRow}>
+                <View style={styles.litersMeta}>
+                  <Text style={[styles.heroLabel, { color: colors.textSecondary }]}>
+                    FUEL VOLUME
+                  </Text>
+                  <Text
+                    style={[
+                      styles.tankHint,
+                      { color: isOverTank ? OVER_CAPACITY_COLOR : colors.textSecondary },
+                    ]}
+                  >
+                    Tank max {GRAND_I10_NIOS_TANK_CAPACITY_LITERS} L
+                  </Text>
+                </View>
+
+                <Controller
+                  control={control}
+                  name="fuelLiters"
+                  render={({ field: { onChange, value } }) => (
+                    <View
+                      style={[
+                        styles.litersInputShell,
+                        {
+                          backgroundColor: colors.backgroundSecondary,
+                          borderColor: isOverTank ? OVER_CAPACITY_COLOR : colors.border,
+                        },
+                      ]}
+                    >
+                      <TextInput
+                        value={value ?? ''}
+                        onChangeText={onChange}
+                        keyboardType="decimal-pad"
+                        placeholder="0.0"
+                        placeholderTextColor={
+                          isDark ? 'rgba(255,255,255,0.28)' : 'rgba(15,23,42,0.26)'
+                        }
+                        style={[styles.litersInput, { color: colors.textPrimary }]}
+                        returnKeyType="done"
+                      />
+                      <Text
+                        style={[
+                          styles.litersUnit,
+                          { color: isOverTank ? OVER_CAPACITY_COLOR : FUEL_ACCENT },
+                        ]}
+                      >
+                        L
+                      </Text>
+                    </View>
+                  )}
+                />
               </View>
+
+              <View style={[styles.tankBarTrack, { backgroundColor: colors.backgroundSecondary }]}>
+                <View
+                  style={[
+                    styles.tankBarFill,
+                    {
+                      width: `${fillPercent}%`,
+                      backgroundColor: isOverTank ? OVER_CAPACITY_COLOR : FUEL_ACCENT,
+                    },
+                  ]}
+                />
+              </View>
+
+              {errors.fuelLiters && (
+                <Text style={styles.errorText}>{errors.fuelLiters.message}</Text>
+              )}
             </View>
           </Animated.View>
 
+          {/* ── Paid By Selector ── */}
+          <Animated.View
+            entering={FadeInDown.delay(45).duration(260).springify().damping(18)}
+            style={styles.sectionBlock}
+          >
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Paid By</Text>
+            <View style={styles.payerGrid}>
+              {ALLOWED_USERS.map((user) => {
+                const active = selectedPaidByUserId === user.id;
+                const isCurrentUser = currentUser?.id === user.id;
+                const userColor = USER_COLORS[user.name.toLowerCase()] ?? FUEL_ACCENT;
+                const initial = user.name.trim().charAt(0).toUpperCase();
+
+                return (
+                  <Pressable
+                    key={user.id}
+                    onPress={() =>
+                      setValue('paidByUserId', user.id, { shouldValidate: true, shouldDirty: true })
+                    }
+                    style={({ pressed }) => [
+                      styles.payerOption,
+                      {
+                        backgroundColor: active ? `${userColor}14` : colors.card,
+                        borderColor: active ? userColor : colors.border,
+                        transform: [{ scale: pressed ? 0.97 : 1 }],
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.payerAvatar,
+                        { backgroundColor: active ? userColor : colors.backgroundSecondary },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.payerAvatarText,
+                          { color: active ? '#FFFFFF' : colors.textSecondary },
+                        ]}
+                      >
+                        {initial}
+                      </Text>
+                    </View>
+                    <View style={styles.payerCopy}>
+                      <Text
+                        style={[
+                          styles.payerName,
+                          { color: active ? userColor : colors.textPrimary },
+                        ]}
+                      >
+                        {user.name}
+                      </Text>
+                      <Text style={[styles.payerMeta, { color: colors.textSecondary }]}>
+                        {isCurrentUser ? 'You' : 'Co-owner'}
+                      </Text>
+                    </View>
+                    {active && <MaterialIcons name="check-circle" size={18} color={userColor} />}
+                  </Pressable>
+                );
+              })}
+            </View>
+            {errors.paidByUserId && (
+              <Text style={styles.errorText}>{errors.paidByUserId.message}</Text>
+            )}
+          </Animated.View>
+
+          {/* ── Entry Date (Edit Mode) ── */}
+          {isEditing && (
+            <Animated.View
+              entering={FadeInDown.delay(75).duration(260).springify().damping(18)}
+              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Pressable onPress={() => setIsDatePickerVisible(true)} style={styles.dateButton}>
+                <View style={[styles.dateIconWrap, { backgroundColor: `${FUEL_ACCENT}1A` }]}>
+                  <MaterialIcons name="calendar-today" size={16} color={FUEL_ACCENT} />
+                </View>
+                <View style={styles.dateCopy}>
+                  <Text style={[styles.dateLabel, { color: colors.textSecondary }]}>ENTRY DATE</Text>
+                  <Text style={[styles.dateValue, { color: colors.textPrimary }]}>
+                    {dayjs(entryDate).format(INDIA_DATE_FORMAT)}
+                  </Text>
+                </View>
+                <MaterialIcons name="chevron-right" size={20} color={colors.textSecondary} />
+              </Pressable>
+              {isDatePickerVisible && (
+                <DateTimePicker
+                  value={entryDate}
+                  mode="date"
+                  accentColor={Platform.OS === 'ios' ? colors.textPrimary : (isDark ? '#60A5FA' : '#2563EB')}
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  maximumDate={new Date()}
+                  onChange={handleDatePickerChange}
+                  positiveButton={Platform.OS === 'android' ? { label: 'OK', textColor: isDark ? '#60A5FA' : '#2563EB' } : undefined}
+                  negativeButton={Platform.OS === 'android' ? { label: 'Cancel', textColor: isDark ? '#94A3B8' : '#64748B' } : undefined}
+                  textColor={Platform.OS === 'ios' ? colors.textPrimary : undefined}
+                  themeVariant={isDark ? 'dark' : 'light'}
+                />
+              )}
+            </Animated.View>
+          )}
+
+          {/* ── Odometer Snapshot ── */}
+          <Animated.View
+            entering={FadeInDown.delay(105).duration(260).springify().damping(18)}
+            style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <View style={styles.odoHead}>
+              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                Odometer Snapshot
+              </Text>
+              <Text style={[styles.odoHint, { color: colors.textSecondary }]}>
+                {isEditing ? `Latest ${lastOdometer}` : `Last ${lastOdometer}`} km
+              </Text>
+            </View>
+            <Controller
+              control={control}
+              name="odometer"
+              render={({ field: { onChange, value } }) => (
+                <OdometerDigitInput
+                  label="Current Odometer"
+                  value={value}
+                  onChangeText={onChange}
+                  error={errors.odometer?.message}
+                />
+              )}
+            />
+          </Animated.View>
+        </KeyboardAwareScrollView>
+
+        {/* ── Pinned Footer Action Bar ── */}
+        <View
+          style={[
+            styles.footerBar,
+            {
+              backgroundColor: colors.background,
+              borderTopColor: colors.border,
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
+          {isEditing && (
+            <Pressable
+              onPress={handleDelete}
+              style={({ pressed }) => [
+                styles.deleteBtn,
+                {
+                  backgroundColor: isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEE2E2',
+                  borderColor: isDark ? 'rgba(239, 68, 68, 0.35)' : '#FECACA',
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <MaterialIcons
+                name="delete-outline"
+                size={24}
+                color={isDark ? '#FCA5A5' : '#EF4444'}
+              />
+            </Pressable>
+          )}
+          <GradientActionButton
+            label={isEditing ? 'UPDATE FUEL' : 'SAVE FUEL'}
+            onPress={onSubmit}
+            loading={isSubmitting}
+            accent={FUEL_ACCENT}
+            accentDeep={FUEL_ACCENT_DEEP}
+          />
         </View>
-      </KeyboardAwareScrollView>
-    </ScreenContainer>
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: { flex: 1 },
+  screenRoot: { flex: 1, position: 'relative' },
+  topWash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 220,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 12,
+  },
+  backButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarCenter: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  eyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    textTransform: 'uppercase',
+  },
+  screenTitle: {
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+  headerBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   keyboardContainer: { flex: 1 },
-  scrollContent: { flexGrow: 1 },
-  container: { gap: 16, padding: 16, paddingBottom: 32, position: 'relative' },
-  
-  /* Liquid Orbs */
-  orb1: { position: 'absolute', width: 280, height: 280, borderRadius: 140, top: -40, right: -60, zIndex: 0 },
-  orb2: { position: 'absolute', width: 220, height: 220, borderRadius: 110, top: 120, left: -40, zIndex: 0 },
-  
-  headerCard: { borderRadius: 24, padding: 16, zIndex: 10, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  backButton: { width: 44, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  headerCopy: { flex: 1, gap: 2 },
-  headerEyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.5, textTransform: 'uppercase' },
-  headerTitle: { fontSize: 26, fontWeight: '900', letterSpacing: -0.5 },
-  headerIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-5deg' }], shadowOpacity: 0.2, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 4 },
-  
-  formCard: { borderRadius: 24, padding: 20, gap: 24, zIndex: 10, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
-  fieldsGroup: { gap: 12 },
-  sectionTitle: { fontSize: 11, fontWeight: '800', letterSpacing: 1.2, textTransform: 'uppercase' },
-  payerGrid: { flexDirection: 'row', gap: 12 },
-  payerOption: { flex: 1, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, gap: 6 },
-  payerOptionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  payerName: { fontSize: 16, fontWeight: '900' },
-  payerMeta: { fontSize: 11, fontWeight: '600', letterSpacing: 0.5 },
-  selectionError: { color: '#EF4444', fontSize: 12, fontWeight: '600' },
-  dateButton: { borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  dateCopy: { gap: 2 },
-  dateLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
-  dateValue: { fontSize: 16, fontWeight: '800' },
-  odoPanel: { borderRadius: 16, padding: 16, gap: 12 },
-  odoHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 4 },
-  odoPanelLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase' },
-  odoPanelHint: { fontSize: 12, fontWeight: '600' },
-  metricsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  metricField: { flex: 1, minWidth: 0 },
-  switchRow: { borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  switchCopy: { flex: 1, gap: 2 },
-  switchLabel: { fontSize: 14, fontWeight: '800' },
-  switchHint: { fontSize: 11, fontWeight: '500', letterSpacing: 0.3 },
-  actionRow: { flexDirection: 'row', gap: 12, marginTop: 8 },
-  primaryAction: { flex: 1, height: 56, borderRadius: 16 },
-  deleteBtn: { width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    gap: 14,
+  },
+
+  // Hero card
+  heroCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    gap: 16,
+  },
+  heroAmountBlock: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  heroHeaderRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 24,
+  },
+  heroLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    textTransform: 'uppercase',
+  },
+  ratePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  ratePillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  amountInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minWidth: 140,
+  },
+  currencySymbol: {
+    fontSize: 30,
+    fontWeight: '800',
+  },
+  amountInput: {
+    fontSize: 42,
+    fontWeight: '900',
+    letterSpacing: -1,
+    fontVariant: ['tabular-nums'],
+    minWidth: 64,
+    paddingVertical: 0,
+    textAlign: 'center',
+  },
+  heroDivider: {
+    height: StyleSheet.hairlineWidth,
+    width: '100%',
+  },
+
+  // Liters + tank capacity gauge
+  litersBlock: {
+    gap: 10,
+  },
+  litersTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  litersMeta: {
+    gap: 2,
+  },
+  tankHint: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  litersInputShell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    minWidth: 110,
+    justifyContent: 'flex-end',
+  },
+  litersInput: {
+    fontSize: 22,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+    minWidth: 52,
+    paddingVertical: 0,
+  },
+  litersUnit: {
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  tankBarTrack: {
+    width: '100%',
+    height: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  tankBarFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+
+  // Sections & cards
+  sectionBlock: {
+    gap: 10,
+  },
+  sectionTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    paddingHorizontal: 2,
+  },
+  payerGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  payerOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  payerAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payerAvatarText: {
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  payerCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  payerName: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  payerMeta: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+
+  card: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 14,
+    gap: 12,
+  },
+  dateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  dateIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  dateLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  dateValue: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+
+  odoHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  odoHint: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+
+  errorText: {
+    color: OVER_CAPACITY_COLOR,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+
+  footerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  deleteBtn: {
+    width: 56,
+    height: 56,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

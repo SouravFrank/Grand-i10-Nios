@@ -12,22 +12,17 @@ interface FuelSummarySectionProps {
   fuel: FuelData;
   ayanSummary: ReportUserSummary;
   souravSummary: ReportUserSummary;
-  costPerKm: number;
-  totalKm: number;
+  spentAmount: number;
   totalFuelUsed: number;
   surfaceColor: string;
   secondarySurfaceColor: string;
 }
 
 export function FuelSummarySection({
-  fuel, ayanSummary, souravSummary, costPerKm, totalKm, totalFuelUsed, surfaceColor, secondarySurfaceColor,
+  fuel, ayanSummary, souravSummary, spentAmount, totalFuelUsed, surfaceColor, secondarySurfaceColor,
 }: FuelSummarySectionProps) {
   const { colors } = useAppTheme();
-
-  // FIX: Range is Liters * Mileage. 
-  // We calculate current active mileage, falling back to 15 if no fuel has been spent yet.
-  const currentMileage = totalFuelUsed > 0 ? (totalKm / totalFuelUsed) : 15;
-  const estimatedRange = Math.max(0, Math.round(fuel.closingLiters * currentMileage));
+  const estimatedRange = fuel.estimatedRangeKm;
 
   return (
     <View style={[styles.sectionCard, { backgroundColor: surfaceColor, borderColor: colors.border }]}>
@@ -75,7 +70,7 @@ export function FuelSummarySection({
             {formatLiters(totalFuelUsed)}
           </Text>
           <Text style={[styles.tertiaryLabel, { color: colors.textSecondary }]} numberOfLines={1}>
-            {formatINR(totalKm * costPerKm)}
+            {formatINR(spentAmount)}
           </Text>
         </View>
       </View>

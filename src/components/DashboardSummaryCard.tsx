@@ -4,7 +4,7 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-nativ
 
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { EntryRecord, SyncStatus } from '@/types/models';
-import { dayjs, INDIA_DATE_FORMAT } from '@/utils/day';
+import { formatLocalDate } from '@/utils/day';
 import { getEntryOwnerName } from '@/utils/entryOwnership';
 
 // ─── Layout constants ────────────────────────────────────────────────────────
@@ -95,7 +95,7 @@ export function DashboardSummaryCard({
 
   const isSyncing = syncStatus === 'syncing';
   const recordedDate = maxEntry
-    ? dayjs(maxEntry.createdAt).format(INDIA_DATE_FORMAT)
+    ? formatLocalDate(maxEntry.createdAt)
     : '—';
   const recordedBy = maxEntry
     ? getEntryOwnerName(maxEntry).toUpperCase()

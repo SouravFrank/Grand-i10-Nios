@@ -1,6 +1,7 @@
 import { FastagBrandIcon } from '@/components/FastagBrandIcon';
+import { TollGateIcon } from '@/components/TollGateIcon';
 import type { EntryRecord } from '@/types/models';
-import { dayjs, INDIA_DATE_FORMAT } from '@/utils/day';
+import { formatLocalDate, formatLocalDateTime } from '@/utils/day';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import type { StyleProp, TextStyle } from 'react-native';
 import { Text, View } from 'react-native';
@@ -28,10 +29,13 @@ function CardHeader({
   trailing?: React.ReactNode;
   children?: React.ReactNode;
 }) {
-  const isFasttagItem =
+  const isTollPaidItem =
     entry.expenseCategory === 'fasttag_toll_paid' ||
-    theme.icon === 'toll' ||
-    Boolean(entry.expenseTitle?.toLowerCase().includes('fastag'));
+    entry.expenseCategory === 'annual_pass_deduction';
+  const isFasttagItem =
+    !isTollPaidItem &&
+    (theme.icon === 'toll' ||
+      Boolean(entry.expenseTitle?.toLowerCase().includes('fastag')));
 
   return (
     <View style={baseStyles.headerRow}>
@@ -45,7 +49,9 @@ function CardHeader({
           },
         ]}
       >
-        {isFasttagItem ? (
+        {isTollPaidItem ? (
+          <TollGateIcon size={19} color={theme.accent} />
+        ) : isFasttagItem ? (
           <FastagBrandIcon size={17} color={theme.accent} />
         ) : (
           <MaterialIcons name={theme.icon} size={18} color={theme.accent} />
@@ -56,8 +62,8 @@ function CardHeader({
           {theme.label}
         </Text>
         <View style={baseStyles.headerSubRow}>
-          <Text style={[baseStyles.dateText, { color: textSecondary }]}>
-            {dayjs(entry.createdAt).format(INDIA_DATE_FORMAT)}
+          <Text style={[baseStyles.dateText, { color: textSecondary }]} numberOfLines={1}>
+            {formatLocalDateTime(entry.createdAt)}
           </Text>
           <Text style={[baseStyles.dot, { color: textSecondary }]}>·</Text>
           <Text style={[baseStyles.userText, { color: textSecondary }]} numberOfLines={1}>
@@ -270,6 +276,13 @@ export function TripCard({
       extra: tripTotalFuelCost > 0 ? `₹${Math.round(tripTotalFuelCost)}` : undefined,
     });
   }
+  if (typeof entry.tripMileage === 'number' && Number.isFinite(entry.tripMileage) && entry.tripMileage > 0) {
+    stats.push({
+      key: 'mileage',
+      icon: 'speed',
+      value: `${entry.tripMileage} km/L`,
+    });
+  }
   if (
     tripTotalCost > 0 &&
     Math.round(tripTotalCost) !== Math.round(tripTotalFuelCost)
@@ -337,7 +350,6 @@ export function TripCard({
                 },
                 stat.key === 'fuel' && {
                   flex: 1.5,
-                  width: '45%'
                 }
               ]}
             >
@@ -472,7 +484,7 @@ export function ExpenseCard({
           {entry.annualPassExpiryDate ? (
             <Chip
               icon="event"
-              value={`Valid till ${dayjs(entry.annualPassExpiryDate).format(INDIA_DATE_FORMAT)}`}
+              value={`Valid till ${formatLocalDate(entry.annualPassExpiryDate)}`}
               accent={theme.accent}
               bg={chipBg}
               textColor={colors.textPrimary}

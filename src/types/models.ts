@@ -47,6 +47,7 @@ export type Entry = {
   tripId?: string;
   tripStage?: "start" | "end";
   tripDistanceKm?: number;
+  tripMileage?: number;
   fuelAmount?: number;
   fuelLiters?: number;
   fullTank?: boolean;
@@ -137,6 +138,7 @@ export type CarSpec = {
   lastAirFilterChangedOn: string;
   lastOilFilterChangedOn: string;
   lastAcFilterChangedOn: string;
+  lastFuelFilterChangedOn: string;
   lastSparkPlugsChangedOn: string;
   lastBatteryChangedOn: string;
   lastBrakePadsChangedOn: string;
@@ -159,6 +161,7 @@ export type CarSpecEditableFields = {
   lastAirFilterChangedOn: string;
   lastOilFilterChangedOn: string;
   lastAcFilterChangedOn: string;
+  lastFuelFilterChangedOn: string;
   lastSparkPlugsChangedOn: string;
   lastBatteryChangedOn: string;
   lastBrakePadsChangedOn: string;

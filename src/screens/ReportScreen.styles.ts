@@ -3,7 +3,19 @@ import { StyleSheet } from "react-native";
 // Main ReportScreen styles - only styles needed by the main screen itself
 // Component-specific styles have been moved to individual component style files
 export const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  topWash: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 220,
+  },
   contentContainer: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
     paddingBottom: 24,
     gap: 10,
   },

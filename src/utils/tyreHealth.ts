@@ -6,6 +6,7 @@ export const NEW_TREAD_DEPTH_MM = 8.0;
 export const MIN_SAFE_TREAD_MM = 1.6;
 export const USABLE_TREAD_MM = NEW_TREAD_DEPTH_MM - MIN_SAFE_TREAD_MM;
 export const AVERAGE_TOTAL_TYRE_LIFE_KM = 50000;
+export const NEW_TYRE_LIFE_KM = 90000;
 
 export const POSITION_ORDER: TyrePosition[] = ["pf", "df", "pb", "db", "s"];
 export const ACTIVE_TYRE_POSITIONS: TyrePosition[] = ["pf", "df", "pb", "db"];
@@ -26,58 +27,60 @@ export const POSITION_SHORT: Record<TyrePosition, string> = {
   s: "SP",
 };
 
-const INITIAL_INSPECTION_DATE = "2026-02-21";
-const INITIAL_INSPECTION_ODOMETER = 29703;
+const NEW_TYRES_DATE = "11 May 2026";
+const NEW_TYRES_ODOMETER = 31185;
+const SPARE_INSPECTION_DATE = "21 Feb 2026";
+const SPARE_INSPECTION_ODOMETER = 29703;
 
 const DEFAULT_TYRE_SETUP: TyreRecord[] = [
   {
     id: "pf",
     currentPosition: "pf",
-    treadDepthAtInspection: 6.1,
-    inspectionOdometer: INITIAL_INSPECTION_ODOMETER,
-    inspectionDate: INITIAL_INSPECTION_DATE,
+    treadDepthAtInspection: NEW_TREAD_DEPTH_MM,
+    inspectionOdometer: NEW_TYRES_ODOMETER,
+    inspectionDate: NEW_TYRES_DATE,
     accumulatedActiveKm: 0,
-    positionAssignedAtOdometer: INITIAL_INSPECTION_ODOMETER,
-    isNew: false,
+    positionAssignedAtOdometer: NEW_TYRES_ODOMETER,
+    isNew: true,
   },
   {
     id: "df",
     currentPosition: "df",
-    treadDepthAtInspection: 4.8,
-    inspectionOdometer: INITIAL_INSPECTION_ODOMETER,
-    inspectionDate: INITIAL_INSPECTION_DATE,
+    treadDepthAtInspection: NEW_TREAD_DEPTH_MM,
+    inspectionOdometer: NEW_TYRES_ODOMETER,
+    inspectionDate: NEW_TYRES_DATE,
     accumulatedActiveKm: 0,
-    positionAssignedAtOdometer: INITIAL_INSPECTION_ODOMETER,
-    isNew: false,
+    positionAssignedAtOdometer: NEW_TYRES_ODOMETER,
+    isNew: true,
   },
   {
     id: "pb",
     currentPosition: "pb",
-    treadDepthAtInspection: 4.7,
-    inspectionOdometer: INITIAL_INSPECTION_ODOMETER,
-    inspectionDate: INITIAL_INSPECTION_DATE,
+    treadDepthAtInspection: NEW_TREAD_DEPTH_MM,
+    inspectionOdometer: NEW_TYRES_ODOMETER,
+    inspectionDate: NEW_TYRES_DATE,
     accumulatedActiveKm: 0,
-    positionAssignedAtOdometer: INITIAL_INSPECTION_ODOMETER,
-    isNew: false,
+    positionAssignedAtOdometer: NEW_TYRES_ODOMETER,
+    isNew: true,
   },
   {
     id: "db",
     currentPosition: "db",
-    treadDepthAtInspection: 6.0,
-    inspectionOdometer: INITIAL_INSPECTION_ODOMETER,
-    inspectionDate: INITIAL_INSPECTION_DATE,
+    treadDepthAtInspection: NEW_TREAD_DEPTH_MM,
+    inspectionOdometer: NEW_TYRES_ODOMETER,
+    inspectionDate: NEW_TYRES_DATE,
     accumulatedActiveKm: 0,
-    positionAssignedAtOdometer: INITIAL_INSPECTION_ODOMETER,
-    isNew: false,
+    positionAssignedAtOdometer: NEW_TYRES_ODOMETER,
+    isNew: true,
   },
   {
     id: "s",
     currentPosition: "s",
     treadDepthAtInspection: 5.2,
-    inspectionOdometer: INITIAL_INSPECTION_ODOMETER,
-    inspectionDate: INITIAL_INSPECTION_DATE,
+    inspectionOdometer: SPARE_INSPECTION_ODOMETER,
+    inspectionDate: SPARE_INSPECTION_DATE,
     accumulatedActiveKm: 0,
-    positionAssignedAtOdometer: INITIAL_INSPECTION_ODOMETER,
+    positionAssignedAtOdometer: SPARE_INSPECTION_ODOMETER,
     isNew: false,
   },
 ];
@@ -212,8 +215,15 @@ export function calcHealthFromTread(treadMm: number): number {
   return Math.round(((treadMm - MIN_SAFE_TREAD_MM) / USABLE_TREAD_MM) * 100);
 }
 
-export function calcRemainingKmFromHealth(healthPercent: number): number {
-  return Math.round((healthPercent / 100) * AVERAGE_TOTAL_TYRE_LIFE_KM);
+export function resolveTyreLifeKm(tyre: Pick<TyreRecord, "isNew">): number {
+  return tyre.isNew ? NEW_TYRE_LIFE_KM : AVERAGE_TOTAL_TYRE_LIFE_KM;
+}
+
+export function calcRemainingKmFromHealth(
+  healthPercent: number,
+  totalLifeKm: number = AVERAGE_TOTAL_TYRE_LIFE_KM,
+): number {
+  return Math.round((healthPercent / 100) * totalLifeKm);
 }
 
 export function getTyreDrivenKmSinceInspection(
@@ -228,8 +238,9 @@ export function getTyreDrivenKmSinceInspection(
 }
 
 export function calcCurrentHealth(tyre: TyreRecord, currentOdometer: number) {
+  const totalLifeKm = resolveTyreLifeKm(tyre);
   const kmDriven = getTyreDrivenKmSinceInspection(tyre, currentOdometer);
-  const wearRateKmPerMm = AVERAGE_TOTAL_TYRE_LIFE_KM / USABLE_TREAD_MM;
+  const wearRateKmPerMm = totalLifeKm / USABLE_TREAD_MM;
   const treadWorn = kmDriven / wearRateKmPerMm;
   const startingTread = tyre.isNew
     ? NEW_TREAD_DEPTH_MM
@@ -239,7 +250,7 @@ export function calcCurrentHealth(tyre: TyreRecord, currentOdometer: number) {
 
   return {
     healthPercent,
-    estimatedRemainingKm: calcRemainingKmFromHealth(healthPercent),
+    estimatedRemainingKm: calcRemainingKmFromHealth(healthPercent, totalLifeKm),
     currentTreadMm: Math.round(currentTread * 10) / 10,
   };
 }

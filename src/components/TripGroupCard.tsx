@@ -31,11 +31,12 @@ import Animated, {
 
 import { TripCard } from '@/components/CardVariants';
 import { HistoryItemCard } from '@/components/HistoryItemCard';
+import { TollGateIcon } from '@/components/TollGateIcon';
 import { baseStyles } from '@/components/cardStyles';
 import { resolveCardTheme } from '@/components/cardThemes';
 import { useAppTheme } from '@/theme/useAppTheme';
 import type { EntryRecord } from '@/types/models';
-import { dayjs } from '@/utils/day';
+import { formatLocalDateTime } from '@/utils/day';
 
 export type TripGroupMemberRow = {
   entry: EntryRecord;
@@ -267,10 +268,7 @@ export function TripGroupCard({
                       ? `${liters} L`
                       : 'Fuel'
                     : childEntry.expenseTitle || 'Expense';
-                  const isSameDay = dayjs(childEntry.createdAt).isSame(
-                    dayjs(endEntry.createdAt),
-                    'day',
-                  );
+                  const childTimestamp = formatLocalDateTime(childEntry.createdAt);
                   return (
                     <View
                       key={childEntry.id}
@@ -282,14 +280,27 @@ export function TripGroupCard({
                           { backgroundColor: childTheme.accentAlpha(0.14) },
                         ]}
                       >
-                        <MaterialIcons name={childTheme.icon} size={13} color={childTheme.accent} />
+                        {childEntry.expenseCategory === 'fasttag_toll_paid' ||
+                        childEntry.expenseCategory === 'annual_pass_deduction' ? (
+                          <TollGateIcon size={15} color={childTheme.accent} />
+                        ) : (
+                          <MaterialIcons name={childTheme.icon} size={13} color={childTheme.accent} />
+                        )}
                       </View>
-                      <Text
-                        style={[styles.childRowTitle, { color: colors.textPrimary }]}
-                        numberOfLines={1}
-                      >
-                        {rowTitle}
-                      </Text>
+                      <View style={styles.childRowCopy}>
+                        <Text
+                          style={[styles.childRowTitle, { color: colors.textPrimary }]}
+                          numberOfLines={1}
+                        >
+                          {rowTitle}
+                        </Text>
+                        <Text
+                          style={[styles.childRowDate, { color: colors.textSecondary }]}
+                          numberOfLines={1}
+                        >
+                          {childTimestamp}
+                        </Text>
+                      </View>
                       {passCrossings !== null ? (
                         <Text style={[styles.childRowAmount, { color: childTheme.accent }]}>
                           {passCrossings} crossing{passCrossings === 1 ? '' : 's'}
@@ -304,11 +315,6 @@ export function TripGroupCard({
                             ₹{amount}
                           </Text>
                         )
-                      )}
-                      {!isSameDay && (
-                        <Text style={[styles.childRowDate, { color: colors.textSecondary }]}>
-                          {dayjs(childEntry.createdAt).format('DD MMM')}
-                        </Text>
                       )}
                     </View>
                   );
@@ -411,8 +417,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  childRowTitle: {
+  childRowCopy: {
     flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  childRowTitle: {
     fontSize: 13,
     fontWeight: '800',
     letterSpacing: -0.2,
@@ -423,7 +433,7 @@ const styles = StyleSheet.create({
   },
   childRowDate: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   itineraryLabel: {
     fontSize: 9,

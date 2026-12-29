@@ -4,7 +4,10 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { STORAGE_KEYS } from "@/constants/storage";
 import { canUseBiometricAuth } from "@/services/auth/authService";
-import { removeEntryFromRealtimeDb } from "@/services/realtime/entriesRepository";
+import {
+  removeEntryFromRealtimeDb,
+  stableJsonStringify,
+} from "@/services/realtime/entriesRepository";
 import { sha256 } from "@/services/security/hash";
 import {
     buildEntryIntegrityHash,
@@ -69,6 +72,7 @@ type AddEntryInput = {
   tripId?: string;
   tripStage?: "start" | "end";
   tripDistanceKm?: number;
+  tripMileage?: number;
   fuelAmount?: number;
   fuelLiters?: number;
   fullTank?: boolean;
@@ -95,6 +99,7 @@ type SharedTripActor = {
 
 type UpdateEntryInput = {
   odometer: number;
+  tripMileage?: number;
   fuelAmount?: number;
   fuelLiters?: number;
   fullTank?: boolean;
@@ -103,6 +108,9 @@ type UpdateEntryInput = {
   expenseCategory?: ExpenseCategory;
   expenseTitle?: string;
   cost?: number;
+  annualPassId?: string;
+  annualPassCrossings?: number;
+  annualPassTollValue?: number;
   sharedTrip?: boolean;
   sharedTripMarkedById?: string;
   sharedTripMarkedByName?: string;
@@ -130,10 +138,11 @@ const DEFAULT_CAR_SPEC: CarSpec = {
   lastAirFilterChangedOn: "05 Sep 2025",
   lastOilFilterChangedOn: "05 Sep 2025",
   lastAcFilterChangedOn: "Not set",
+  lastFuelFilterChangedOn: "Not set",
   lastSparkPlugsChangedOn: "Not set",
   lastBatteryChangedOn: "Not set",
   lastBrakePadsChangedOn: "05 Sep 2025",
-  lastTyresChangedOn: "Not set",
+  lastTyresChangedOn: "11 May 2026",
   lastWheelAlignmentOn: "Not set",
   lastWheelAlignmentOdometer: 0,
   tyreSetup: buildDefaultTyreSetup(),
@@ -179,6 +188,7 @@ function normalizeCarSpec(carSpec?: Partial<CarSpec> | null): CarSpec {
     lastAirFilterChangedOn: normalizeIndianDate(merged.lastAirFilterChangedOn),
     lastOilFilterChangedOn: normalizeIndianDate(merged.lastOilFilterChangedOn),
     lastAcFilterChangedOn: normalizeIndianDate(merged.lastAcFilterChangedOn),
+    lastFuelFilterChangedOn: normalizeIndianDate(merged.lastFuelFilterChangedOn),
     lastSparkPlugsChangedOn: normalizeIndianDate(
       merged.lastSparkPlugsChangedOn,
     ),
@@ -206,7 +216,7 @@ function requiresCarSpecNormalization(
   const keys = Object.keys(DEFAULT_CAR_SPEC) as (keyof CarSpec)[];
   const serializeCarSpecValue = (value: unknown) =>
     typeof value === "object" && value !== null
-      ? JSON.stringify(value)
+      ? stableJsonStringify(value)
       : String(value);
 
   return keys.some((key) => {
@@ -251,6 +261,7 @@ type AppState = PersistedAppData & {
     userName: string;
     odometer: number;
     sharedTrip?: boolean;
+    tripMileage?: number;
   }) => Promise<EntryRecord>;
   addEntryOfflineFirst: (entry: AddEntryInput) => Promise<EntryRecord>;
   updateEntryOfflineFirst: (
@@ -323,6 +334,41 @@ function recalculateLastOdometer(
     (maxValue, entry) => Math.max(maxValue, entry.odometer),
     0,
   );
+}
+
+function toActiveTripFromStartEntry(entry: EntryRecord): ActiveTrip {
+  return {
+    tripId: entry.tripId!,
+    startEntryId: entry.id,
+    startOdometer: entry.odometer,
+    startedAt: entry.createdAt,
+    userId: entry.userId,
+    userName: entry.userName,
+  };
+}
+
+function findLatestOpenTrip(entries: EntryRecord[]): ActiveTrip | null {
+  const latestStart = entries
+    .filter(
+      (entry) =>
+        entry.type === "odometer" &&
+        entry.tripStage === "start" &&
+        Boolean(entry.tripId),
+    )
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+
+  if (!latestStart?.tripId) {
+    return null;
+  }
+
+  const hasMatchingEnd = entries.some(
+    (entry) =>
+      entry.type === "odometer" &&
+      entry.tripStage === "end" &&
+      entry.tripId === latestStart.tripId,
+  );
+
+  return hasMatchingEnd ? null : toActiveTripFromStartEntry(latestStart);
 }
 
 export const useAppStore = create<AppState>()(
@@ -473,16 +519,16 @@ export const useAppStore = create<AppState>()(
         return entry;
       },
 
-      endTrip: async ({ userId, userName, odometer, sharedTrip }) => {
+      endTrip: async ({ userId, userName, odometer, sharedTrip, tripMileage }) => {
         const activeTrip = get().activeTrip;
 
         if (!activeTrip) {
           throw new Error("No active trip found.");
         }
 
-        if (odometer < activeTrip.startOdometer) {
+        if (odometer <= activeTrip.startOdometer) {
           throw new Error(
-            "Trip end odometer cannot be less than the trip start reading.",
+            "Trip end odometer must be greater than the trip start reading.",
           );
         }
 
@@ -495,6 +541,7 @@ export const useAppStore = create<AppState>()(
           tripId: activeTrip.tripId,
           tripStage: "end",
           tripDistanceKm: odometer - activeTrip.startOdometer,
+          tripMileage,
           sharedTrip: shouldShare,
           sharedTripMarkedById: shouldShare ? userId : undefined,
           sharedTripMarkedByName: shouldShare ? userName : undefined,
@@ -506,36 +553,13 @@ export const useAppStore = create<AppState>()(
       },
 
       addEntryOfflineFirst: async (payload) => {
-        const { lastOdometerValue, pendingQueue } = get();
+        const { pendingQueue } = get();
 
-        if (typeof payload.odometer !== "number") {
-          throw new Error("Odometer is required.");
-        }
+        const entryOdometer =
+          typeof payload.odometer === "number" ? payload.odometer : 0;
 
-        const entryOdometer = payload.odometer;
-
-        if (!Number.isFinite(entryOdometer) || entryOdometer <= 0) {
+        if (!Number.isFinite(entryOdometer) || entryOdometer < 0) {
           throw new Error("Enter a valid odometer reading.");
-        }
-
-        // Skip odometer validation for history entries (entries with custom createdAt timestamps)
-        const isHistoryEntry =
-          payload.createdAt && payload.createdAt !== Date.now();
-
-        // Allow lower odometer values for expense entries (users might need to add missed/corrected expenses)
-        if (
-          !isHistoryEntry &&
-          entryOdometer < lastOdometerValue &&
-          payload.type !== "expense"
-        ) {
-          throw new Error(
-            "New odometer entry cannot be less than the previous value.",
-          );
-        }
-        if (!isHistoryEntry && entryOdometer - lastOdometerValue > 500) {
-          throw new Error(
-            "Single odometer entry cannot exceed 500 km from the previous reading.",
-          );
         }
 
         const createdAt = payload.createdAt ?? Date.now();
@@ -548,6 +572,7 @@ export const useAppStore = create<AppState>()(
           tripId: payload.tripId,
           tripStage: payload.tripStage,
           tripDistanceKm: payload.tripDistanceKm,
+          tripMileage: payload.tripMileage,
           fuelAmount: payload.fuelAmount,
           fuelLiters: payload.fuelLiters,
           fullTank: payload.fullTank,
@@ -616,8 +641,8 @@ export const useAppStore = create<AppState>()(
         }
 
         // Edits are unrestricted: no chronological-neighbor or 500 km checks.
-        // Only guard against a corrupt (non-numeric / non-positive) odometer.
-        if (!Number.isFinite(updates.odometer) || updates.odometer <= 0) {
+        // Only guard against a corrupt (non-numeric / negative) odometer.
+        if (!Number.isFinite(updates.odometer) || updates.odometer < 0) {
           throw new Error("Enter a valid odometer reading.");
         }
 
@@ -636,6 +661,12 @@ export const useAppStore = create<AppState>()(
             ? (updates.userName ?? targetEntry.userName)
             : targetEntry.userName,
           odometer: updates.odometer,
+          tripMileage:
+            targetEntry.type === "odometer" && targetEntry.tripStage === "end"
+              ? "tripMileage" in updates
+                ? updates.tripMileage
+                : targetEntry.tripMileage
+              : targetEntry.tripMileage,
           createdAt: updates.createdAt ?? targetEntry.createdAt,
           fuelAmount:
             targetEntry.type === "fuel" ? updates.fuelAmount : undefined,
@@ -651,6 +682,24 @@ export const useAppStore = create<AppState>()(
               ? (updates.expenseTitle ?? targetEntry.expenseTitle)
               : undefined,
           cost: updates.cost,
+          annualPassId:
+            targetEntry.type === "expense"
+              ? "annualPassId" in updates
+                ? updates.annualPassId
+                : targetEntry.annualPassId
+              : undefined,
+          annualPassCrossings:
+            targetEntry.type === "expense"
+              ? "annualPassCrossings" in updates
+                ? updates.annualPassCrossings
+                : targetEntry.annualPassCrossings
+              : undefined,
+          annualPassTollValue:
+            targetEntry.type === "expense"
+              ? "annualPassTollValue" in updates
+                ? updates.annualPassTollValue
+                : targetEntry.annualPassTollValue
+              : undefined,
           sharedTrip:
             updates.sharedTrip !== undefined
               ? updates.sharedTrip
@@ -721,15 +770,45 @@ export const useAppStore = create<AppState>()(
         }
 
         set((state) => {
+          const deletedEntry = state.entries.find(
+            (entry) => entry.id === entryId,
+          );
           const nextEntries = state.entries.filter(
             (entry) => entry.id !== entryId,
           );
+
+          let nextActiveTrip = state.activeTrip;
+          if (state.activeTrip?.startEntryId === entryId) {
+            nextActiveTrip = null;
+          } else if (
+            deletedEntry?.type === "odometer" &&
+            deletedEntry.tripStage === "end" &&
+            deletedEntry.tripId
+          ) {
+            const hasAnotherEnd = nextEntries.some(
+              (entry) =>
+                entry.type === "odometer" &&
+                entry.tripStage === "end" &&
+                entry.tripId === deletedEntry.tripId,
+            );
+            const matchingStart = nextEntries.find(
+              (entry) =>
+                entry.type === "odometer" &&
+                entry.tripStage === "start" &&
+                entry.tripId === deletedEntry.tripId,
+            );
+            if (!hasAnotherEnd && matchingStart) {
+              nextActiveTrip = toActiveTripFromStartEntry(matchingStart);
+            }
+          }
+
           return {
             entries: nextEntries,
             pendingQueue: state.pendingQueue.filter(
               (q) => q.entryId !== entryId,
             ),
             lastOdometerValue: recalculateLastOdometer(nextEntries),
+            activeTrip: nextActiveTrip,
           };
         });
       },
@@ -797,10 +876,15 @@ export const useAppStore = create<AppState>()(
             pendingQueue: filteredQueue,
             activeTrip: (() => {
               const activeTrip = state.activeTrip;
-              if (!activeTrip) return null;
-              return allEntries.some((e) => e.id === activeTrip.startEntryId)
-                ? activeTrip
-                : null;
+              if (
+                activeTrip &&
+                allEntries.some((e) => e.id === activeTrip.startEntryId)
+              ) {
+                return activeTrip;
+              }
+              // Restore the latest open trip if its end entry was deleted
+              // locally or on another device.
+              return findLatestOpenTrip(allEntries);
             })(),
           };
         });
@@ -820,17 +904,6 @@ export const useAppStore = create<AppState>()(
           } else {
             integrityIssue = true;
           }
-        }
-
-        const sortedByTimeAsc = [...validEntries].sort(
-          (a, b) => a.createdAt - b.createdAt,
-        );
-        let maxOdometer = 0;
-        for (const entry of sortedByTimeAsc) {
-          if (entry.odometer < maxOdometer) {
-            integrityIssue = true;
-          }
-          maxOdometer = Math.max(maxOdometer, entry.odometer);
         }
 
         set((state) => {
@@ -1543,7 +1616,10 @@ export const useAppStore = create<AppState>()(
         settledReportMonths: state.settledReportMonths,
       }),
       merge: (persistedState, currentState) => {
-        const typedPersistedState = (persistedState as Partial<AppState>) ?? {};
+        if (!persistedState) {
+          return currentState;
+        }
+        const typedPersistedState = persistedState as Partial<AppState>;
         const persistedCarSpec = typedPersistedState.carSpec;
         return {
           ...currentState,
@@ -1551,7 +1627,8 @@ export const useAppStore = create<AppState>()(
           carSpec: normalizeCarSpec(persistedCarSpec),
           carSpecDirty:
             Boolean(typedPersistedState.carSpecDirty) ||
-            requiresCarSpecNormalization(persistedCarSpec),
+            (persistedCarSpec !== undefined &&
+              requiresCarSpecNormalization(persistedCarSpec)),
           lastSyncedCarSpec: typedPersistedState.lastSyncedCarSpec ?? null,
           reportMileageByMonth: typedPersistedState.reportMileageByMonth ?? {},
           settledReportMonths: typedPersistedState.settledReportMonths ?? {},
