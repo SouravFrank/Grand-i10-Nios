@@ -1,5 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -8,9 +9,10 @@ import {
   Text,
   View
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { HistoryItemCard } from '@/components/HistoryItemCard';
-import { ScreenContainer } from '@/components/ScreenContainer';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { SmartFilterSheet, type CategoryFilter, type DatePreset, type DateTarget } from '@/components/SmartFilterSheet';
 import { TripGroupCard } from '@/components/TripGroupCard';
 import type { AppStackParamList } from '@/navigation/types';
@@ -716,9 +718,17 @@ export function HistoryScreen({ navigation }: Props) {
   };
 
   return (
-    <ScreenContainer>
-      <View pointerEvents="none" style={[styles.orbTop, { backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)' }]} />
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['left', 'right', 'top']}>
+      <LiquidOrbsBackground primaryColor="#2E86F0" secondaryColor="#6366F1" />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[`rgba(46, 134, 240, ${isDark ? 0.16 : 0.12})`, 'transparent']}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.topWash}
+      />
 
+      <View style={styles.contentWrap}>
       <View style={[styles.headerCard, { borderColor: colors.border, backgroundColor: colors.card }]}>
         <View style={styles.headerRow}>
           <Pressable
@@ -836,18 +846,26 @@ export function HistoryScreen({ navigation }: Props) {
           );
         }}
       />
-    </ScreenContainer>
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  orbTop: {
+  safeArea: {
+    flex: 1,
+  },
+  topWash: {
     position: 'absolute',
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    top: -30,
-    right: -50,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 220,
+  },
+  contentWrap: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: 12,
   },
   headerCard: {
     borderWidth: 1,

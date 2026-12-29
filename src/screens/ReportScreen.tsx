@@ -1,11 +1,14 @@
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as FileSystem from 'expo-file-system/legacy';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppAlert } from '@/components/AppAlert';
+import { LiquidOrbsBackground } from '@/components/LiquidOrbsBackground';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import type { AppStackParamList } from '@/navigation/types';
 import { buildExpenseReport, ReportData } from '@/screens/reporting/reportCalculations';
@@ -304,7 +307,16 @@ export function ReportScreen({ navigation }: Props) {
   );
 
   return (
-    <ScreenContainer>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['left', 'right', 'top']}>
+      <LiquidOrbsBackground primaryColor="#7C4DFF" secondaryColor="#3B82F6" />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[`rgba(124, 77, 255, ${isDark ? 0.16 : 0.12})`, 'transparent']}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.topWash}
+      />
+
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.contentContainer}>
         {/* Header with Filters */}
         <MotionCard delay={20}>
@@ -515,6 +527,6 @@ export function ReportScreen({ navigation }: Props) {
         surfaceColor={surfaceColor}
         secondarySurfaceColor={secondarySurfaceColor}
       />
-    </ScreenContainer>
+    </SafeAreaView>
   );
 }
