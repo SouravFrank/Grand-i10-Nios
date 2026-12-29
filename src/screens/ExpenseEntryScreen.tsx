@@ -653,13 +653,21 @@ export function ExpenseEntryScreen({ navigation, route }: Props) {
                     <View
                       style={[
                         styles.quickChipIcon,
-                        { backgroundColor: active ? chipAccent : `${chipAccent}18` },
+                        {
+                          backgroundColor: isFastagRechargeChip
+                            ? active
+                              ? '#FFFFFF'
+                              : `${chipAccent}14`
+                            : active
+                              ? chipAccent
+                              : `${chipAccent}18`,
+                        },
                       ]}
                     >
                       {isTollPaidChip ? (
                         <TollGateIcon size={16} color={active ? '#FFFFFF' : chipAccent} />
                       ) : isFastagRechargeChip ? (
-                        <FastagBrandIcon size={15} color={active ? '#FFFFFF' : chipAccent} />
+                        <FastagBrandIcon size={18} />
                       ) : (
                         <MaterialIcons
                           name={item.icon}
